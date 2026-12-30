@@ -38,7 +38,7 @@ public class CharacterAnimationController {
         SHOULDER_PRESS
     }
 
-    private enum BoneSlot {
+    public enum BoneSlot {
         PELVIS("pelvis"),
         SPINE_01("spine_01"),
         SPINE_02("spine_02"),
@@ -67,7 +67,7 @@ public class CharacterAnimationController {
     }
 
     // T-pose to natural arms-down angle (~71 degrees)
-    private static final float ARM_DOWN_Z = 1.24f;
+    public static final float ARM_DOWN_Z = 1.24f;
 
     private final Map<BoneSlot, Joint> joints = new EnumMap<>(BoneSlot.class);
     private final Map<BoneSlot, Quaternion> restLocalRots = new EnumMap<>(BoneSlot.class);
@@ -84,6 +84,7 @@ public class CharacterAnimationController {
     private float phase = 0f;
     private float actionTimer = 0f;
     private boolean actionLocked = false;
+    private boolean manualPoseMode = false;
 
     private final Quaternion scratchA = new Quaternion();
     private final Quaternion scratchB = new Quaternion();
@@ -143,6 +144,29 @@ public class CharacterAnimationController {
         return actionLocked;
     }
 
+    public void setManualPoseMode(boolean manualPoseMode) {
+        this.manualPoseMode = manualPoseMode;
+        if (manualPoseMode) {
+            this.actionLocked = false;
+        }
+    }
+
+    public void clearManualTargets() {
+        resetTargets();
+    }
+
+    public void setBoneCharEuler(BoneSlot slot, float rx, float ry, float rz) {
+        setCharEuler(slot, rx, ry, rz);
+    }
+
+    public void setBoneArmPose(BoneSlot slot, float swingX, float twistY, float abductZ) {
+        setArmPose(slot, slot == BoneSlot.UPPERARM_L, swingX, twistY, abductZ);
+    }
+
+    public void setPelvisDrop(float drop) {
+        this.targetPelvisDrop = drop;
+    }
+
     public void update(float tpf) {
         if (joints.isEmpty()) {
             return;
@@ -168,8 +192,10 @@ public class CharacterAnimationController {
         };
         phase += tpf * speed;
 
-        resetTargets();
-        computeTargetPose();
+        if (!manualPoseMode) {
+            resetTargets();
+            computeTargetPose();
+        }
 
         // Smooth slerp blending prevents animation snapping
         float blend = Math.min(1f, 11.0f * tpf);

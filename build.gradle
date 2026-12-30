@@ -14,6 +14,7 @@ def jmeVersion = '3.8.1-stable'
 
 dependencies {
     implementation "org.jmonkeyengine:jme3-core:${jmeVersion}"
+    implementation "org.jmonkeyengine:jme3-effects:${jmeVersion}"
     runtimeOnly "org.jmonkeyengine:jme3-desktop:${jmeVersion}"
     runtimeOnly "org.jmonkeyengine:jme3-lwjgl3:${jmeVersion}"
 }

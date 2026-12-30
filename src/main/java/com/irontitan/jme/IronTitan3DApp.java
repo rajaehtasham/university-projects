@@ -8,19 +8,19 @@ import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.AnalogListener;
 import com.jme3.input.controls.KeyTrigger;
 import com.jme3.input.controls.MouseAxisTrigger;
-import com.jme3.light.AmbientLight;
-import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.AppSettings;
 
 /**
- * Step 3: jMonkeyEngine 3D gym with playable character, PUBG/Free Fire TPP/FPP camera,
- * collision, and 2D-mapped controls.
+ * Step 3B: jMonkeyEngine 3D gym with PBR materials, zone lighting, shadows,
+ * post-processing color grading, painted walls with quotes, and Step 3 player/camera.
  */
 public class IronTitan3DApp extends SimpleApplication {
 
@@ -34,11 +34,14 @@ public class IronTitan3DApp extends SimpleApplication {
     private float fpsTimer = 0f;
     private int frameCount = 0;
     private float statusClearTimer = 0f;
+    private float warmupTimer = 3.0f;
+    private float lowFpsDuration = 0f;
 
     private GymCollisionWorld collisionWorld;
     private PlayerController playerController;
     private PlayerModel playerModel;
     private ThirdPersonCameraController cameraController;
+    private GymVisualPipeline visualPipeline;
 
     private boolean moveFwd, moveBack, moveLeft, moveRight, sprintHeld;
     private boolean cursorCaptured = true;
@@ -62,17 +65,19 @@ public class IronTitan3DApp extends SimpleApplication {
         setDisplayStatView(false);
         setDisplayFps(false);
         flyCam.setEnabled(false);
-        viewPort.setBackgroundColor(new ColorRGBA(0.08f, 0.09f, 0.12f, 1.0f));
+        viewPort.setBackgroundColor(new ColorRGBA(0.06f, 0.07f, 0.10f, 1.0f));
+        rootNode.setShadowMode(ShadowMode.CastAndReceive);
 
-        setupLighting();
-        buildEmptyGymFloor();
+        buildGymBaseFloor();
         rootNode.attachChild(new GymZoneBuilder(assetManager).buildAllZones(assetManager));
 
         collisionWorld = new GymCollisionWorld();
         playerController = new PlayerController();
         playerModel = new PlayerModel(assetManager);
+        playerModel.getNode().setShadowMode(ShadowMode.CastAndReceive);
         rootNode.attachChild(playerModel.getNode());
         cameraController = new ThirdPersonCameraController();
+        visualPipeline = new GymVisualPipeline(assetManager, viewPort, rootNode);
 
         setupHud();
         setupInput();
@@ -101,14 +106,28 @@ public class IronTitan3DApp extends SimpleApplication {
             }
         }
 
-        if (!fpsVisible || fpsText == null) {
-            return;
+        if (warmupTimer > 0f) {
+            warmupTimer -= dt;
         }
+
         frameCount++;
         fpsTimer += tpf;
         if (fpsTimer >= 0.25f) {
             int fps = Math.round(frameCount / fpsTimer);
-            fpsText.setText("FPS: " + fps);
+            if (fpsVisible && fpsText != null) {
+                String qLabel = visualPipeline.isHighQuality() ? "High" : "Low";
+                fpsText.setText("FPS: " + fps + " | Quality [F4]: " + qLabel);
+            }
+            if (warmupTimer <= 0f && visualPipeline.isHighQuality() && fps < 50) {
+                lowFpsDuration += fpsTimer;
+                if (lowFpsDuration >= 2.0f) {
+                    visualPipeline.setHighQuality(false);
+                    setStatus("Auto-switched to Low Quality (F4) to keep FPS >= 50");
+                    lowFpsDuration = 0f;
+                }
+            } else {
+                lowFpsDuration = 0f;
+            }
             frameCount = 0;
             fpsTimer = 0f;
         }
@@ -161,6 +180,7 @@ public class IronTitan3DApp extends SimpleApplication {
         inputManager.addMapping("ToggleView", new KeyTrigger(KeyInput.KEY_V));
         inputManager.addMapping("ToggleCursor", new KeyTrigger(KeyInput.KEY_ESCAPE));
         inputManager.addMapping("ToggleFps", new KeyTrigger(KeyInput.KEY_F3));
+        inputManager.addMapping("ToggleQuality", new KeyTrigger(KeyInput.KEY_F4));
 
         // Mouse look
         inputManager.addMapping("LookLeft", new MouseAxisTrigger(MouseInput.AXIS_X, true));
@@ -213,6 +233,12 @@ public class IronTitan3DApp extends SimpleApplication {
                         }
                     }
                 }
+                case "ToggleQuality" -> {
+                    if (isPressed) {
+                        boolean high = visualPipeline.toggleQuality();
+                        setStatus("Graphics Quality [F4]: " + (high ? "High" : "Low"));
+                    }
+                }
                 case "UseEquipment" -> { if (isPressed) setStatus("[E] Equipment interaction (coming in Step 4+)"); }
                 case "Flex" -> { if (isPressed) setStatus("[B] Flex (coming in Step 4+)"); }
                 case "Talk" -> { if (isPressed) setStatus("[T] Talk (coming in Step 4+)"); }
@@ -225,7 +251,7 @@ public class IronTitan3DApp extends SimpleApplication {
                 default -> {}
             }
         }, "MoveFwd", "MoveBack", "MoveLeft", "MoveRight", "Sprint", "Dash",
-                "ToggleView", "ToggleCursor", "ToggleFps",
+                "ToggleView", "ToggleCursor", "ToggleFps", "ToggleQuality",
                 "UseEquipment", "Flex", "Talk", "FightLight", "FightHeavy",
                 "FightBlock", "FightSpecial", "ToggleSound", "ToggleGuide");
 
@@ -243,91 +269,35 @@ public class IronTitan3DApp extends SimpleApplication {
         }, "LookLeft", "LookRight", "LookUp", "LookDown");
     }
 
-    private void setupLighting() {
-        AmbientLight ambient = new AmbientLight();
-        ambient.setColor(new ColorRGBA(0.45f, 0.47f, 0.52f, 1.0f));
-        rootNode.addLight(ambient);
+    private void buildGymBaseFloor() {
+        Node gymNode = new Node("GymBaseFloor");
 
-        DirectionalLight sun = new DirectionalLight();
-        sun.setDirection(new Vector3f(-0.45f, -0.85f, -0.35f).normalizeLocal());
-        sun.setColor(new ColorRGBA(0.95f, 0.93f, 0.88f, 1.0f));
-        rootNode.addLight(sun);
-    }
-
-    private void buildEmptyGymFloor() {
-        Node gymNode = new Node("GymEnvironment");
-
-        // Main rubberized gym floor slab
         float floorThickness = 0.2f;
         Box floorBox = new Box(GYM_WIDTH / 2f, floorThickness / 2f, GYM_DEPTH / 2f);
+        floorBox.scaleTextureCoordinates(new Vector2f(GYM_WIDTH * 0.5f, GYM_DEPTH * 0.5f));
         Geometry floorGeo = new Geometry("GymFloor", floorBox);
         floorGeo.setLocalTranslation(0f, -floorThickness / 2f, 0f);
-        floorGeo.setMaterial(createLitColorMaterial(
-                new ColorRGBA(0.16f, 0.17f, 0.20f, 1.0f),
-                new ColorRGBA(0.05f, 0.05f, 0.06f, 1.0f),
-                8f));
+        Material floorMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        floorMat.setTexture("BaseColorMap", GymTextureGenerator.createRubberMatTexture());
+        floorMat.setColor("BaseColor", new ColorRGBA(0.75f, 0.78f, 0.84f, 1f));
+        floorMat.setFloat("Metallic", 0.02f);
+        floorMat.setFloat("Roughness", 0.85f);
+        floorGeo.setMaterial(floorMat);
+        floorGeo.setShadowMode(ShadowMode.Receive);
         gymNode.attachChild(floorGeo);
 
-        // Subtle center walkway accent strip
+        // Center walkway accent strip
         Box walkwayBox = new Box(1.2f, 0.01f, GYM_DEPTH / 2f - 0.8f);
         Geometry walkwayGeo = new Geometry("CenterWalkway", walkwayBox);
         walkwayGeo.setLocalTranslation(0f, 0.01f, 0f);
-        walkwayGeo.setMaterial(createLitColorMaterial(
-                new ColorRGBA(0.22f, 0.24f, 0.28f, 1.0f),
-                new ColorRGBA(0.04f, 0.04f, 0.05f, 1.0f),
-                4f));
+        Material walkwayMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        walkwayMat.setColor("BaseColor", new ColorRGBA(0.18f, 0.20f, 0.24f, 1f));
+        walkwayMat.setFloat("Metallic", 0.05f);
+        walkwayMat.setFloat("Roughness", 0.70f);
+        walkwayGeo.setMaterial(walkwayMat);
+        walkwayGeo.setShadowMode(ShadowMode.Receive);
         gymNode.attachChild(walkwayGeo);
 
-        // Low-poly perimeter walls (open-top arena style for clear camera view)
-        float wallHeight = 2.6f;
-        float wallThick = 0.4f;
-        Material wallMat = createLitColorMaterial(
-                new ColorRGBA(0.24f, 0.26f, 0.30f, 1.0f),
-                new ColorRGBA(0.02f, 0.02f, 0.02f, 1.0f),
-                4f);
-        Material trimMat = createLitColorMaterial(
-                new ColorRGBA(0.85f, 0.35f, 0.12f, 1.0f),
-                new ColorRGBA(0.1f, 0.05f, 0.02f, 1.0f),
-                16f);
-
-        // North & South walls
-        addWall(gymNode, "NorthWall", GYM_WIDTH + wallThick * 2, wallHeight, wallThick,
-                0f, wallHeight / 2f, -GYM_DEPTH / 2f - wallThick / 2f, wallMat, trimMat);
-        addWall(gymNode, "SouthWall", GYM_WIDTH + wallThick * 2, wallHeight, wallThick,
-                0f, wallHeight / 2f, GYM_DEPTH / 2f + wallThick / 2f, wallMat, trimMat);
-
-        // West & East walls
-        addWall(gymNode, "WestWall", wallThick, wallHeight, GYM_DEPTH,
-                -GYM_WIDTH / 2f - wallThick / 2f, wallHeight / 2f, 0f, wallMat, trimMat);
-        addWall(gymNode, "EastWall", wallThick, wallHeight, GYM_DEPTH,
-                GYM_WIDTH / 2f + wallThick / 2f, wallHeight / 2f, 0f, wallMat, trimMat);
-
         rootNode.attachChild(gymNode);
-    }
-
-    private void addWall(Node parent, String name, float width, float height, float depth,
-                         float x, float y, float z, Material wallMat, Material trimMat) {
-        Box wallBox = new Box(width / 2f, height / 2f, depth / 2f);
-        Geometry wallGeo = new Geometry(name, wallBox);
-        wallGeo.setLocalTranslation(x, y, z);
-        wallGeo.setMaterial(wallMat);
-        parent.attachChild(wallGeo);
-
-        // Top accent stripe for low-poly stylized look
-        Box trimBox = new Box(width / 2f + 0.02f, 0.12f, depth / 2f + 0.02f);
-        Geometry trimGeo = new Geometry(name + "_Trim", trimBox);
-        trimGeo.setLocalTranslation(x, height + 0.06f, z);
-        trimGeo.setMaterial(trimMat);
-        parent.attachChild(trimGeo);
-    }
-
-    private Material createLitColorMaterial(ColorRGBA diffuse, ColorRGBA specular, float shininess) {
-        Material mat = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-        mat.setBoolean("UseMaterialColors", true);
-        mat.setColor("Diffuse", diffuse);
-        mat.setColor("Ambient", diffuse.mult(0.8f));
-        mat.setColor("Specular", specular);
-        mat.setFloat("Shininess", shininess);
-        return mat;
     }
 }

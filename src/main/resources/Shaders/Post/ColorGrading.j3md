@@ -1,0 +1,21 @@
+MaterialDef ColorGrading {
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Int NumSamples
+        Texture2D Texture
+        Float Contrast : 1.12
+        Float Saturation : 1.16
+        Float VignetteStrength : 0.28
+    }
+
+    Technique {
+        VertexShader    GLSL300 GLSL150 GLSL100: Common/MatDefs/Post/Post.vert
+        FragmentShader  GLSL300 GLSL150 GLSL100: Shaders/Post/ColorGrading.frag
+        WorldParameters {
+        }
+        Defines {
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            NUM_SAMPLES: NumSamples
+        }
+    }
+}

@@ -5,15 +5,21 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
+import com.jme3.scene.shape.Quad;
+import com.jme3.texture.Texture2D;
+
+import java.awt.Color;
 
 /**
- * Step 2: Builds the 3D gym zones and low-poly equipment matching the 2D layout
- * from the 2d-version branch (1800x1160 mapped at 50 px = 1 meter).
+ * Step 2 + 3B: Builds the 3D gym zones, low-poly equipment with PBR materials,
+ * procedural floor textures, and painted walls with motivational quotes & logo.
  */
 public class GymZoneBuilder {
 
@@ -23,22 +29,25 @@ public class GymZoneBuilder {
     private final Material rubberMat;
     private final Material redAccentMat;
     private final Material blueMat;
+    private final Material ringCanvasMat;
     private final Material woodMat;
     private final Material glassMat;
     private final Material lockerMat;
     private final Material leatherMat;
 
     public GymZoneBuilder(AssetManager assetManager) {
-        this.darkSteelMat = createMat(assetManager, new ColorRGBA(0.18f, 0.20f, 0.24f, 1f), 0.15f, 16f);
-        this.lightSteelMat = createMat(assetManager, new ColorRGBA(0.42f, 0.45f, 0.50f, 1f), 0.25f, 24f);
-        this.chromeMat = createMat(assetManager, new ColorRGBA(0.76f, 0.78f, 0.82f, 1f), 0.6f, 48f);
-        this.rubberMat = createMat(assetManager, new ColorRGBA(0.08f, 0.09f, 0.10f, 1f), 0.04f, 4f);
-        this.redAccentMat = createMat(assetManager, new ColorRGBA(0.82f, 0.18f, 0.16f, 1f), 0.15f, 12f);
-        this.blueMat = createMat(assetManager, new ColorRGBA(0.16f, 0.30f, 0.58f, 1f), 0.10f, 8f);
-        this.woodMat = createMat(assetManager, new ColorRGBA(0.46f, 0.30f, 0.18f, 1f), 0.08f, 8f);
-        this.glassMat = createMat(assetManager, new ColorRGBA(0.62f, 0.80f, 0.90f, 1f), 0.85f, 64f);
-        this.lockerMat = createMat(assetManager, new ColorRGBA(0.26f, 0.34f, 0.42f, 1f), 0.15f, 12f);
-        this.leatherMat = createMat(assetManager, new ColorRGBA(0.55f, 0.14f, 0.14f, 1f), 0.20f, 16f);
+        this.darkSteelMat = createPbrMat(assetManager, new ColorRGBA(0.16f, 0.18f, 0.22f, 1f), 0.80f, 0.36f);
+        this.lightSteelMat = createPbrMat(assetManager, new ColorRGBA(0.42f, 0.45f, 0.50f, 1f), 0.82f, 0.28f);
+        this.chromeMat = createPbrMat(assetManager, new ColorRGBA(0.84f, 0.86f, 0.90f, 1f), 0.90f, 0.16f);
+        this.rubberMat = createPbrMat(assetManager, new ColorRGBA(0.08f, 0.09f, 0.10f, 1f), 0.02f, 0.85f);
+        this.redAccentMat = createPbrMat(assetManager, new ColorRGBA(0.82f, 0.18f, 0.16f, 1f), 0.15f, 0.42f);
+        this.blueMat = createPbrMat(assetManager, new ColorRGBA(0.16f, 0.32f, 0.62f, 1f), 0.05f, 0.55f);
+        this.ringCanvasMat = createTexturedPbrMat(assetManager, GymTextureGenerator.createRingMatTexture(),
+                new ColorRGBA(0.85f, 0.90f, 1.0f, 1f), 0.02f, 0.72f);
+        this.woodMat = createPbrMat(assetManager, new ColorRGBA(0.46f, 0.30f, 0.18f, 1f), 0.02f, 0.58f);
+        this.glassMat = createPbrMat(assetManager, new ColorRGBA(0.66f, 0.82f, 0.92f, 1f), 0.92f, 0.08f);
+        this.lockerMat = createPbrMat(assetManager, new ColorRGBA(0.24f, 0.32f, 0.42f, 1f), 0.45f, 0.42f);
+        this.leatherMat = createPbrMat(assetManager, new ColorRGBA(0.56f, 0.13f, 0.14f, 1f), 0.04f, 0.38f);
     }
 
     /** Convert 2D pixel X (0..1800) to 3D world X (-18..+18). */
@@ -54,17 +63,24 @@ public class GymZoneBuilder {
     public Node buildAllZones(AssetManager assetManager) {
         Node zonesRoot = new Node("GymZones");
 
-        // Zone floor pads matching 2D GymWorld.renderFloorAndZones()
+        Texture2D rubberFloorTex = GymTextureGenerator.createRubberMatTexture();
+        Texture2D cardioTileTex = GymTextureGenerator.createCardioTileTexture();
+        Texture2D woodFloorTex = GymTextureGenerator.createWoodFloorTexture();
+
+        // Zone floor pads matching 2D GymWorld.renderFloorAndZones() with procedural PBR textures
         addZonePad(zonesRoot, assetManager, "Zone_FreeWeights", 45, 45, 575, 485,
-                new ColorRGBA(0.20f, 0.22f, 0.27f, 1f));
+                rubberFloorTex, new ColorRGBA(0.88f, 0.86f, 0.84f, 1f), 0.02f, 0.82f);
         addZonePad(zonesRoot, assetManager, "Zone_Machines", 650, 45, 1105, 485,
-                new ColorRGBA(0.16f, 0.19f, 0.25f, 1f));
+                rubberFloorTex, new ColorRGBA(0.75f, 0.80f, 0.90f, 1f), 0.04f, 0.78f);
         addZonePad(zonesRoot, assetManager, "Zone_Cardio", 45, 570, 575, 545,
-                new ColorRGBA(0.14f, 0.22f, 0.26f, 1f));
+                cardioTileTex, new ColorRGBA(0.82f, 0.94f, 1.0f, 1f), 0.05f, 0.52f);
         addZonePad(zonesRoot, assetManager, "Zone_Recovery", 650, 570, 520, 545,
-                new ColorRGBA(0.18f, 0.23f, 0.19f, 1f));
+                woodFloorTex, new ColorRGBA(0.95f, 0.88f, 0.78f, 1f), 0.02f, 0.55f);
         addZonePad(zonesRoot, assetManager, "Zone_Combat", 1200, 570, 555, 545,
-                new ColorRGBA(0.27f, 0.14f, 0.16f, 1f));
+                rubberFloorTex, new ColorRGBA(0.96f, 0.58f, 0.56f, 1f), 0.02f, 0.80f);
+
+        // Painted two-tone walls + Iron Titan logo + 6 motivational quote murals + posters/mirrors
+        zonesRoot.attachChild(buildPaintedWallsAndQuotes(assetManager));
 
         // 1. Weights Area (Top-Left + secondary racks in Top-Right)
         zonesRoot.attachChild(buildSquatRack("SquatRack_1", toWorldX(390), toWorldZ(120)));
@@ -95,17 +111,118 @@ public class GymZoneBuilder {
     }
 
     private void addZonePad(Node parent, AssetManager assetManager, String name,
-                            float x2d, float y2d, float w2d, float h2d, ColorRGBA color) {
+                            float x2d, float y2d, float w2d, float h2d,
+                            Texture2D tex, ColorRGBA tint, float metallic, float roughness) {
         float w = w2d / 50.0f;
         float d = h2d / 50.0f;
         float cx = toWorldX(x2d + w2d * 0.5f);
         float cz = toWorldZ(y2d + h2d * 0.5f);
 
         Box pad = new Box(w * 0.5f, 0.015f, d * 0.5f);
+        pad.scaleTextureCoordinates(new Vector2f(w * 0.5f, d * 0.5f));
         Geometry geo = new Geometry(name, pad);
         geo.setLocalTranslation(cx, 0.015f, cz);
-        geo.setMaterial(createMat(assetManager, color, 0.05f, 4f));
+        geo.setMaterial(createTexturedPbrMat(assetManager, tex, tint, metallic, roughness));
+        geo.setShadowMode(ShadowMode.Receive);
         parent.attachChild(geo);
+    }
+
+    private Node buildPaintedWallsAndQuotes(AssetManager assetManager) {
+        Node wallsNode = new Node("PaintedWalls");
+        float halfW = IronTitan3DApp.GYM_WIDTH * 0.5f;
+        float halfD = IronTitan3DApp.GYM_DEPTH * 0.5f;
+        float wallThick = 0.4f;
+        float lowerH = 1.35f;
+        float stripeH = 0.12f;
+        float upperH = 1.65f;
+
+        Material lowerMat = createPbrMat(assetManager, new ColorRGBA(0.11f, 0.12f, 0.15f, 1f), 0.05f, 0.85f);
+        Material upperMat = createPbrMat(assetManager, new ColorRGBA(0.20f, 0.25f, 0.34f, 1f), 0.05f, 0.72f);
+        Material stripeMat = createPbrMat(assetManager, new ColorRGBA(0.88f, 0.34f, 0.12f, 1f), 0.20f, 0.40f);
+        Material topTrimMat = createPbrMat(assetManager, new ColorRGBA(0.14f, 0.15f, 0.18f, 1f), 0.40f, 0.35f);
+
+        // North & South two-tone painted walls
+        addTwoToneWall(wallsNode, "NorthWall", IronTitan3DApp.GYM_WIDTH + wallThick * 2, wallThick,
+                0f, -halfD - wallThick * 0.5f, lowerH, stripeH, upperH, lowerMat, stripeMat, upperMat, topTrimMat);
+        addTwoToneWall(wallsNode, "SouthWall", IronTitan3DApp.GYM_WIDTH + wallThick * 2, wallThick,
+                0f, halfD + wallThick * 0.5f, lowerH, stripeH, upperH, lowerMat, stripeMat, upperMat, topTrimMat);
+
+        // West & East two-tone painted walls
+        addTwoToneWall(wallsNode, "WestWall", wallThick, IronTitan3DApp.GYM_DEPTH,
+                -halfW - wallThick * 0.5f, 0f, lowerH, stripeH, upperH, lowerMat, stripeMat, upperMat, topTrimMat);
+        addTwoToneWall(wallsNode, "EastWall", wallThick, IronTitan3DApp.GYM_DEPTH,
+                halfW + wallThick * 0.5f, 0f, lowerH, stripeH, upperH, lowerMat, stripeMat, upperMat, topTrimMat);
+
+        // Main North wall: Big "IRON TITAN GYM" logo + 2 large quote murals
+        addWallQuad(wallsNode, assetManager, "LogoMural",
+                GymTextureGenerator.createLogoMuralTexture(),
+                8.4f, 2.0f, 0f, 2.05f, -halfD + 0.03f, 0f);
+
+        addWallQuad(wallsNode, assetManager, "Quote_NoPainNoGain",
+                GymTextureGenerator.createQuoteMuralTexture("NO PAIN, NO GAIN", new Color(34, 24, 28), new Color(130, 38, 22)),
+                6.2f, 1.8f, -10.5f, 2.05f, -halfD + 0.03f, 0f);
+
+        addWallQuad(wallsNode, assetManager, "Quote_TrainInsane",
+                GymTextureGenerator.createQuoteMuralTexture("TRAIN INSANE OR REMAIN THE SAME", new Color(24, 34, 52), new Color(46, 78, 128)),
+                6.6f, 1.8f, 10.5f, 2.05f, -halfD + 0.03f, 0f);
+
+        // West wall: 2 quote murals
+        addWallQuad(wallsNode, assetManager, "Quote_Discipline",
+                GymTextureGenerator.createQuoteMuralTexture("DISCIPLINE BEATS MOTIVATION", new Color(40, 28, 20), new Color(145, 70, 22)),
+                6.4f, 1.8f, -halfW + 0.03f, 2.05f, -5.8f, FastMath.HALF_PI);
+
+        addWallQuad(wallsNode, assetManager, "Quote_SweatNow",
+                GymTextureGenerator.createQuoteMuralTexture("SWEAT NOW, SHINE LATER", new Color(18, 44, 56), new Color(30, 102, 124)),
+                6.4f, 1.8f, -halfW + 0.03f, 2.05f, 5.2f, FastMath.HALF_PI);
+
+        // East wall: 2 quote murals
+        addWallQuad(wallsNode, assetManager, "Quote_TodaysPain",
+                GymTextureGenerator.createQuoteMuralTexture("TODAY'S PAIN IS TOMORROW'S POWER", new Color(28, 32, 46), new Color(70, 82, 122)),
+                6.6f, 1.8f, halfW - 0.03f, 2.05f, -5.8f, -FastMath.HALF_PI);
+
+        addWallQuad(wallsNode, assetManager, "Quote_BeStronger",
+                GymTextureGenerator.createQuoteMuralTexture("BE STRONGER THAN YOUR EXCUSES", new Color(54, 18, 22), new Color(145, 28, 34)),
+                6.6f, 1.8f, halfW - 0.03f, 2.05f, 5.2f, -FastMath.HALF_PI);
+
+        // South wall: Framed posters & wall mirrors
+        addWallQuad(wallsNode, assetManager, "Poster_Classic",
+                GymTextureGenerator.createPosterTexture("TITAN CLASSIC", "STRENGTH MEET", new Color(30, 35, 50), new Color(140, 55, 22)),
+                1.4f, 2.0f, -11.5f, 1.85f, halfD - 0.03f, FastMath.PI);
+
+        addWallQuad(wallsNode, assetManager, "Poster_BoxingNight",
+                GymTextureGenerator.createPosterTexture("BOXING NIGHT", "MAIN EVENT", new Color(64, 16, 22), new Color(165, 32, 32)),
+                1.4f, 2.0f, 11.5f, 1.85f, halfD - 0.03f, FastMath.PI);
+
+        addBox(wallsNode, "SouthMirror_1", 3.4f, 1.9f, 0.05f, -4.5f, 1.65f, halfD - 0.03f, glassMat);
+        addBox(wallsNode, "SouthMirror_2", 3.4f, 1.9f, 0.05f, 4.5f, 1.65f, halfD - 0.03f, glassMat);
+
+        wallsNode.setShadowMode(ShadowMode.Receive);
+        return wallsNode;
+    }
+
+    private void addTwoToneWall(Node parent, String name, float width, float depth, float x, float z,
+                                float lowerH, float stripeH, float upperH,
+                                Material lowerMat, Material stripeMat, Material upperMat, Material topTrimMat) {
+        addBox(parent, name + "_Lower", width, lowerH, depth, x, lowerH * 0.5f, z, lowerMat);
+        addBox(parent, name + "_Stripe", width + 0.02f, stripeH, depth + 0.02f, x, lowerH + stripeH * 0.5f, z, stripeMat);
+        addBox(parent, name + "_Upper", width, upperH, depth, x, lowerH + stripeH + upperH * 0.5f, z, upperMat);
+        addBox(parent, name + "_TopTrim", width + 0.04f, 0.10f, depth + 0.04f, x, lowerH + stripeH + upperH + 0.05f, z, topTrimMat);
+    }
+
+    private void addWallQuad(Node parent, AssetManager assetManager, String name, Texture2D tex,
+                             float w, float h, float x, float y, float z, float rotY) {
+        Quad quad = new Quad(w, h);
+        Geometry geo = new Geometry(name, quad);
+        // Center quad around local origin before rotating
+        Node holder = new Node(name + "_Holder");
+        geo.setLocalTranslation(-w * 0.5f, -h * 0.5f, 0f);
+        Material mat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        mat.setTexture("ColorMap", tex);
+        geo.setMaterial(mat);
+        holder.attachChild(geo);
+        holder.setLocalTranslation(x, y, z);
+        holder.setLocalRotation(new Quaternion().fromAngleAxis(rotY, Vector3f.UNIT_Y));
+        parent.attachChild(holder);
     }
 
     private Node buildSquatRack(String name, float x, float z) {
@@ -293,7 +410,7 @@ public class GymZoneBuilder {
         // Elevated canvas mat
         float matH = 0.35f;
         addBox(node, "RingBase", w, matH, d, 0f, matH / 2f, 0f, darkSteelMat);
-        addBox(node, "RingCanvas", w - 0.12f, 0.04f, d - 0.12f, 0f, matH + 0.02f, 0f, blueMat);
+        addBox(node, "RingCanvas", w - 0.12f, 0.04f, d - 0.12f, 0f, matH + 0.02f, 0f, ringCanvasMat);
 
         float halfW = w * 0.5f - 0.18f;
         float halfD = d * 0.5f - 0.18f;
@@ -336,13 +453,18 @@ public class GymZoneBuilder {
         parent.attachChild(geo);
     }
 
-    private Material createMat(AssetManager assetManager, ColorRGBA diffuse, float spec, float shininess) {
-        Material mat = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-        mat.setBoolean("UseMaterialColors", true);
-        mat.setColor("Diffuse", diffuse);
-        mat.setColor("Ambient", diffuse.mult(0.8f));
-        mat.setColor("Specular", new ColorRGBA(spec, spec, spec, 1f));
-        mat.setFloat("Shininess", shininess);
+    private Material createPbrMat(AssetManager assetManager, ColorRGBA baseColor, float metallic, float roughness) {
+        Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        mat.setColor("BaseColor", baseColor);
+        mat.setFloat("Metallic", metallic);
+        mat.setFloat("Roughness", roughness);
+        return mat;
+    }
+
+    private Material createTexturedPbrMat(AssetManager assetManager, Texture2D tex, ColorRGBA baseColor,
+                                          float metallic, float roughness) {
+        Material mat = createPbrMat(assetManager, baseColor, metallic, roughness);
+        mat.setTexture("BaseColorMap", tex);
         return mat;
     }
 }

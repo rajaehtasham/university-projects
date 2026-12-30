@@ -3,10 +3,12 @@ package com.irontitan.jme.character;
 import com.irontitan.jme.GymCollisionWorld;
 import com.irontitan.jme.PlayerController;
 import com.irontitan.jme.character.CharacterAnimationController.AnimState;
+import com.irontitan.jme.character.CharacterAppearance.BodyType;
 import com.irontitan.jme.character.CharacterModelFactory.CharacterInstance;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 
 import java.util.ArrayList;
@@ -27,6 +29,7 @@ public class NpcManager {
         private float facingYaw;
         private float stateTimer;
         private boolean walking;
+        private boolean pausedForCinematic;
         private final Vector3f walkTarget = new Vector3f();
         private final Quaternion rotScratch = new Quaternion();
 
@@ -45,6 +48,25 @@ public class NpcManager {
 
         public Vector3f getPosition() {
             return position;
+        }
+
+        public float getFacingYaw() {
+            return facingYaw;
+        }
+
+        public void setFacingYaw(float yaw) {
+            this.facingYaw = yaw;
+        }
+
+        public CharacterInstance getInstance() {
+            return instance;
+        }
+
+        public void setPausedForCinematic(boolean paused) {
+            this.pausedForCinematic = paused;
+            if (paused) {
+                this.walking = false;
+            }
         }
     }
 
@@ -72,6 +94,14 @@ public class NpcManager {
 
     public void update(float tpf, GymCollisionWorld collision, Vector3f playerPos) {
         for (NpcAgent agent : agents) {
+            if (agent.pausedForCinematic) {
+                agent.instance.getRootNode().setLocalTranslation(agent.position);
+                agent.rotScratch.fromAngleAxis(agent.facingYaw, Vector3f.UNIT_Y);
+                agent.instance.getRootNode().setLocalRotation(agent.rotScratch);
+                agent.instance.getAnimController().update(tpf);
+                continue;
+            }
+
             agent.stateTimer -= tpf;
 
             if (agent.stateTimer <= 0f) {
@@ -141,6 +171,35 @@ public class NpcManager {
             }
         }
         return nearest;
+    }
+
+    public NpcAgent findNearestFemaleNpc(Vector3f playerPos, float maxDistance) {
+        NpcAgent nearest = null;
+        float bestDistSq = maxDistance * maxDistance;
+        for (NpcAgent agent : agents) {
+            if (agent.definition.getAppearance().getBodyType() != BodyType.FEMALE) {
+                continue;
+            }
+            float dx = agent.position.x - playerPos.x;
+            float dz = agent.position.z - playerPos.z;
+            float d2 = dx * dx + dz * dz;
+            if (d2 <= bestDistSq) {
+                bestDistSq = d2;
+                nearest = agent;
+            }
+        }
+        return nearest;
+    }
+
+    public void setNpcAngryEyebrows(NpcAgent agent, boolean angry) {
+        if (agent == null) {
+            return;
+        }
+        agent.instance.getRootNode().depthFirstTraversal(s -> {
+            if (s instanceof Geometry geo && "Eyebrows".equals(geo.getName())) {
+                geo.setLocalTranslation(0f, angry ? -0.012f : 0f, angry ? 0.004f : 0f);
+            }
+        });
     }
 
     private float lerpAngle(float current, float target, float t) {

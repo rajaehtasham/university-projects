@@ -164,21 +164,21 @@ public class HeavyBagController implements ExerciseController {
         anim.setBoneCharEuler(BoneSlot.THIGH_R, 0.18f * stanceBlend, 0f, -0.08f * stanceBlend);
         anim.setBoneCharEuler(BoneSlot.CALF_R, 0.24f * stanceBlend, 0f, 0f);
 
-        // Guard base + jab/hook on Left arm
+        // Guard base + jab/hook on Left arm (elbows bend along true Y hinge axis)
         float swingL = -0.82f - jab * 0.68f - hookL * 0.45f;
         float abductL = -CharacterAnimationController.ARM_DOWN_Z + 0.24f + hookL * 0.85f;
-        float elbowL = -1.72f + jab * 1.52f + hookL * 0.35f;
+        float elbowL = 1.75f - jab * 1.50f - hookL * 0.35f;
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, swingL, -hookL * 0.55f, abductL);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_L, elbowL, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_L, elbowL);
         anim.setBoneCharEuler(BoneSlot.HAND_L, -0.08f, 0f, 0f);
         anim.setFingerCurl(true, stanceBlend);
 
         // Guard base + cross/hook on Right arm
         float swingR = -0.82f - cross * 0.72f - hookR * 0.45f;
         float abductR = CharacterAnimationController.ARM_DOWN_Z - 0.24f - hookR * 0.85f;
-        float elbowR = -1.72f + cross * 1.52f + hookR * 0.35f;
+        float elbowR = 1.75f - cross * 1.50f - hookR * 0.35f;
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, swingR, hookR * 0.55f, abductR);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_R, elbowR, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_R, elbowR);
         anim.setBoneCharEuler(BoneSlot.HAND_R, -0.08f, 0f, 0f);
         anim.setFingerCurl(false, stanceBlend);
     }

@@ -109,16 +109,16 @@ public class BicepCurlController implements ExerciseController {
         anim.setBoneCharEuler(BoneSlot.SPINE_02, -0.03f * curlAmount, 0f, 0f);
 
         float upperAngle = -0.06f - curlAmount * 0.06f;
-        float elbowFlex = -0.20f - curlAmount * 1.75f;
+        float elbowFlex = 0.22f + curlAmount * 1.82f;
         float wristSupination = curlAmount * 0.35f;
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, upperAngle, 0f, -CharacterAnimationController.ARM_DOWN_Z + 0.10f);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_L, elbowFlex, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_L, elbowFlex);
         anim.setBoneCharEuler(BoneSlot.HAND_L, -0.10f, wristSupination, 0f);
         anim.setFingerCurl(true, 1.0f);
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, upperAngle, 0f, CharacterAnimationController.ARM_DOWN_Z - 0.10f);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_R, elbowFlex, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_R, elbowFlex);
         anim.setBoneCharEuler(BoneSlot.HAND_R, -0.10f, -wristSupination, 0f);
         anim.setFingerCurl(false, 1.0f);
     }

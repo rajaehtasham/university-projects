@@ -1,5 +1,6 @@
 package com.irontitan.jme;
 
+import com.irontitan.audio.SoundFX;
 import com.irontitan.jme.GymEquipmentRegistry.EquipmentStation;
 import com.irontitan.jme.character.CharacterAnimationController.AnimState;
 import com.irontitan.jme.character.CharacterAssetManager;
@@ -51,6 +52,7 @@ public class IronTitan3DApp extends SimpleApplication {
     private GymEquipmentRegistry equipmentRegistry;
     private CharacterStats playerStats;
     private ExerciseInteractionManager exerciseManager;
+    private FemaleNpcRejectionCinematic rejectionCinematic;
     private PlayerController playerController;
     private CharacterAssetManager characterAssetManager;
     private PlayerModel playerModel;
@@ -101,6 +103,8 @@ public class IronTitan3DApp extends SimpleApplication {
         visualPipeline = new GymVisualPipeline(assetManager, viewPort, rootNode);
 
         setupHud();
+        rejectionCinematic = new FemaleNpcRejectionCinematic(
+                assetManager, guiNode, settings.getWidth(), settings.getHeight());
         setupInput();
         setCursorCaptured(true);
     }
@@ -109,8 +113,9 @@ public class IronTitan3DApp extends SimpleApplication {
     public void simpleUpdate(float tpf) {
         float dt = Math.min(tpf, 0.05f);
 
+        boolean inCinematic = rejectionCinematic.isActive();
         boolean exercising = exerciseManager.isActive();
-        if (!exercising) {
+        if (!inCinematic && !exercising) {
             playerController.update(
                     dt,
                     moveFwd, moveBack, moveLeft, moveRight,
@@ -121,17 +126,28 @@ public class IronTitan3DApp extends SimpleApplication {
             );
         }
 
-        String repMsg = exerciseManager.update(dt, playerController, playerModel);
-        if (repMsg != null) {
-            setStatus(repMsg);
-        }
-        if (promptText != null) {
-            promptText.setText(exerciseManager.getPromptHint(playerController.getPosition()));
+        if (inCinematic) {
+            rejectionCinematic.update(dt, playerController, playerModel, npcManager, cam, cameraController.isFirstPerson());
+        } else {
+            String repMsg = exerciseManager.update(dt, playerController, playerModel);
+            if (repMsg != null) {
+                setStatus(repMsg);
+            }
+            cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
         }
 
-        playerModel.updateVisual(playerController, cameraController.isFirstPerson(), exercising, dt);
+        if (promptText != null) {
+            if (inCinematic) {
+                promptText.setText("");
+            } else if (!exercising && npcManager.findNearestFemaleNpc(playerController.getPosition(), 2.6f) != null) {
+                promptText.setText("Press E to Talk");
+            } else {
+                promptText.setText(exerciseManager.getPromptHint(playerController.getPosition()));
+            }
+        }
+
+        playerModel.updateVisual(playerController, cameraController.isFirstPerson(), exercising || inCinematic, dt);
         npcManager.update(dt, collisionWorld, playerController.getPosition());
-        cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
 
         if (statusClearTimer > 0f) {
             statusClearTimer -= dt;
@@ -252,7 +268,7 @@ public class IronTitan3DApp extends SimpleApplication {
                 case "MoveRight" -> moveRight = isPressed;
                 case "Sprint" -> sprintHeld = isPressed;
                 case "Dash" -> {
-                    if (isPressed && !exerciseManager.isActive()) {
+                    if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
                         playerController.triggerDash(moveFwd, moveBack, moveLeft, moveRight, cameraController.getYaw());
                     }
                 }
@@ -286,6 +302,16 @@ public class IronTitan3DApp extends SimpleApplication {
                 }
                 case "UseEquipment" -> {
                     if (isPressed) {
+                        if (rejectionCinematic.isActive()) {
+                            return;
+                        }
+                        if (!exerciseManager.isActive()) {
+                            NpcAgent femaleNpc = npcManager.findNearestFemaleNpc(playerController.getPosition(), 2.6f);
+                            if (femaleNpc != null) {
+                                rejectionCinematic.start(femaleNpc, playerController, playerModel, npcManager);
+                                return;
+                            }
+                        }
                         String msg = exerciseManager.handleInteract(playerController, playerModel);
                         if (msg != null) {
                             setStatus(msg);
@@ -296,19 +322,19 @@ public class IronTitan3DApp extends SimpleApplication {
                                 playerModel.triggerAction(station.getExerciseAnim(), 2.6f);
                                 setStatus("[E] " + station.getName() + " — " + station.getExerciseAnim().name().replace('_', ' '));
                             } else {
-                                setStatus("[E] Move closer to gym equipment to exercise.");
+                                setStatus("[E] Move closer to gym equipment or a member.");
                             }
                         }
                     }
                 }
                 case "Flex" -> {
-                    if (isPressed && !exerciseManager.isActive()) {
+                    if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
                         playerModel.triggerAction(AnimState.FLEXING, 1.5f);
                         setStatus("[B] Flexing!");
                     }
                 }
                 case "Talk" -> {
-                    if (isPressed && !exerciseManager.isActive()) {
+                    if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
                         NpcAgent npc = npcManager.findNearestNpc(playerController.getPosition(), 3.2f);
                         if (npc != null) {
                             setStatus(npc.getDefinition().getDisplayName() + ": \"" + npc.getDefinition().getDialogueLine() + "\"");
@@ -318,30 +344,35 @@ public class IronTitan3DApp extends SimpleApplication {
                     }
                 }
                 case "FightLight" -> {
-                    if (isPressed && !exerciseManager.isActive()) {
+                    if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
                         playerModel.triggerAction(AnimState.PUNCHING, 0.55f);
                         setStatus("[J] Light Punch!");
                     }
                 }
                 case "FightHeavy" -> {
-                    if (isPressed && !exerciseManager.isActive()) {
+                    if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
                         playerModel.triggerAction(AnimState.KICKING, 0.65f);
                         setStatus("[K] Heavy Kick!");
                     }
                 }
                 case "FightBlock" -> {
-                    if (isPressed && !exerciseManager.isActive()) {
+                    if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
                         playerModel.triggerAction(AnimState.BLOCKING, 0.8f);
                         setStatus("[L] Guard Block!");
                     }
                 }
                 case "FightSpecial" -> {
-                    if (isPressed && !exerciseManager.isActive()) {
+                    if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
                         playerModel.triggerAction(AnimState.SHOULDER_PRESS, 1.0f);
                         setStatus("[U] Special Move!");
                     }
                 }
-                case "ToggleSound" -> { if (isPressed) setStatus("[M] Sound toggle (ready for audio hookup)"); }
+                case "ToggleSound" -> {
+                    if (isPressed) {
+                        SoundFX.toggleMute();
+                        setStatus("[M] Sound: " + (SoundFX.isMuted() ? "Muted" : "On"));
+                    }
+                }
                 case "ToggleGuide" -> { if (isPressed) setStatus("WASD Move | Shift/Space Sprint/Dash | V View | E Exercise | B Flex | T Talk | J/K/L Fight | F3/F4"); }
                 default -> {}
             }

@@ -79,6 +79,12 @@ public class GymVisualPipeline {
         keyLight.setColor(new ColorRGBA(1.05f, 0.96f, 0.84f, 1.0f));
         rootNode.addLight(keyLight);
 
+        // Soft cool fill/rim directional light so character faces stay readable from all angles
+        DirectionalLight fillLight = new DirectionalLight();
+        fillLight.setDirection(new Vector3f(0.45f, -0.55f, 0.45f).normalizeLocal());
+        fillLight.setColor(new ColorRGBA(0.38f, 0.44f, 0.54f, 1.0f));
+        rootNode.addLight(fillLight);
+
         // Zone accent PointLights
         // 1. Weights Area: warm orange
         addZonePointLight(rootNode, GymZoneBuilder.toWorldX(330), 4.2f, GymZoneBuilder.toWorldZ(260),

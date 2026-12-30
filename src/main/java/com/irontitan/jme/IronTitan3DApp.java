@@ -1,5 +1,10 @@
 package com.irontitan.jme;
 
+import com.irontitan.jme.character.CharacterAnimationController.AnimState;
+import com.irontitan.jme.character.CharacterAssetManager;
+import com.irontitan.jme.character.CharacterModelFactory;
+import com.irontitan.jme.character.NpcManager;
+import com.irontitan.jme.character.NpcManager.NpcAgent;
 import com.jme3.app.SimpleApplication;
 import com.jme3.font.BitmapText;
 import com.jme3.input.KeyInput;
@@ -39,7 +44,9 @@ public class IronTitan3DApp extends SimpleApplication {
 
     private GymCollisionWorld collisionWorld;
     private PlayerController playerController;
+    private CharacterAssetManager characterAssetManager;
     private PlayerModel playerModel;
+    private NpcManager npcManager;
     private ThirdPersonCameraController cameraController;
     private GymVisualPipeline visualPipeline;
 
@@ -73,9 +80,12 @@ public class IronTitan3DApp extends SimpleApplication {
 
         collisionWorld = new GymCollisionWorld();
         playerController = new PlayerController();
-        playerModel = new PlayerModel(assetManager);
-        playerModel.getNode().setShadowMode(ShadowMode.CastAndReceive);
+        characterAssetManager = new CharacterAssetManager(assetManager);
+        CharacterModelFactory characterFactory = new CharacterModelFactory(characterAssetManager);
+        playerModel = new PlayerModel(characterFactory);
         rootNode.attachChild(playerModel.getNode());
+        npcManager = new NpcManager(characterFactory);
+        rootNode.attachChild(npcManager.getNpcRoot());
         cameraController = new ThirdPersonCameraController();
         visualPipeline = new GymVisualPipeline(assetManager, viewPort, rootNode);
 
@@ -96,7 +106,8 @@ public class IronTitan3DApp extends SimpleApplication {
                 cameraController.getYaw(),
                 collisionWorld
         );
-        playerModel.updateVisual(playerController, cameraController.isFirstPerson());
+        playerModel.updateVisual(playerController, cameraController.isFirstPerson(), dt);
+        npcManager.update(dt, collisionWorld, playerController.getPosition());
         cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
 
         if (statusClearTimer > 0f) {
@@ -239,15 +250,55 @@ public class IronTitan3DApp extends SimpleApplication {
                         setStatus("Graphics Quality [F4]: " + (high ? "High" : "Low"));
                     }
                 }
-                case "UseEquipment" -> { if (isPressed) setStatus("[E] Equipment interaction (coming in Step 4+)"); }
-                case "Flex" -> { if (isPressed) setStatus("[B] Flex (coming in Step 4+)"); }
-                case "Talk" -> { if (isPressed) setStatus("[T] Talk (coming in Step 4+)"); }
-                case "FightLight" -> { if (isPressed) setStatus("[J] Light Punch (coming in Step 4+)"); }
-                case "FightHeavy" -> { if (isPressed) setStatus("[K] Heavy Strike (coming in Step 4+)"); }
-                case "FightBlock" -> { if (isPressed) setStatus("[L] Block (coming in Step 4+)"); }
-                case "FightSpecial" -> { if (isPressed) setStatus("[U] Special Move (coming in Step 4+)"); }
-                case "ToggleSound" -> { if (isPressed) setStatus("[M] Sound toggle (coming in Step 4+)"); }
-                case "ToggleGuide" -> { if (isPressed) setStatus("[H] Guide (coming in Step 4+)"); }
+                case "UseEquipment" -> {
+                    if (isPressed) {
+                        AnimState exAnim = pickZoneExerciseAnim(playerController.getPosition());
+                        playerModel.triggerAction(exAnim, 2.4f);
+                        setStatus("[E] Performing " + exAnim.name().replace('_', ' '));
+                    }
+                }
+                case "Flex" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.FLEXING, 1.5f);
+                        setStatus("[B] Flexing!");
+                    }
+                }
+                case "Talk" -> {
+                    if (isPressed) {
+                        NpcAgent npc = npcManager.findNearestNpc(playerController.getPosition(), 3.2f);
+                        if (npc != null) {
+                            setStatus(npc.getDefinition().getDisplayName() + ": \"" + npc.getDefinition().getDialogueLine() + "\"");
+                        } else {
+                            setStatus("[T] Move closer to a gym member to talk.");
+                        }
+                    }
+                }
+                case "FightLight" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.PUNCHING, 0.55f);
+                        setStatus("[J] Light Punch!");
+                    }
+                }
+                case "FightHeavy" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.KICKING, 0.65f);
+                        setStatus("[K] Heavy Kick!");
+                    }
+                }
+                case "FightBlock" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.BLOCKING, 0.8f);
+                        setStatus("[L] Guard Block!");
+                    }
+                }
+                case "FightSpecial" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.SHOULDER_PRESS, 1.0f);
+                        setStatus("[U] Special Move!");
+                    }
+                }
+                case "ToggleSound" -> { if (isPressed) setStatus("[M] Sound toggle (ready for audio hookup)"); }
+                case "ToggleGuide" -> { if (isPressed) setStatus("WASD Move | Shift/Space Sprint/Dash | V View | E Exercise | B Flex | T Talk | J/K/L Fight | F3/F4"); }
                 default -> {}
             }
         }, "MoveFwd", "MoveBack", "MoveLeft", "MoveRight", "Sprint", "Dash",
@@ -299,5 +350,29 @@ public class IronTitan3DApp extends SimpleApplication {
         gymNode.attachChild(walkwayGeo);
 
         rootNode.attachChild(gymNode);
+    }
+
+    private AnimState pickZoneExerciseAnim(Vector3f pos) {
+        if (pos.x < -5f && pos.z < 0f) {
+            return (pos.x < -11f) ? AnimState.BENCH_PRESS : AnimState.SQUAT;
+        }
+        if (pos.x >= -5f && pos.z < 0f) {
+            return (pos.x > 6f) ? AnimState.BICEP_CURL : AnimState.SHOULDER_PRESS;
+        }
+        if (pos.x < -5f && pos.z >= 0f) {
+            return AnimState.RUNNING;
+        }
+        if (pos.x >= 6f && pos.z >= 0f) {
+            return AnimState.PUNCHING;
+        }
+        return AnimState.DEADLIFT;
+    }
+
+    @Override
+    public void destroy() {
+        if (characterAssetManager != null) {
+            characterAssetManager.cleanup();
+        }
+        super.destroy();
     }
 }

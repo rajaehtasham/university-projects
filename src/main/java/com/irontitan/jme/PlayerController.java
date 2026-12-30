@@ -22,6 +22,8 @@ public class PlayerController {
     private float facingYaw = FastMath.PI; // Facing -Z (into the gym)
     private float walkCycle = 0f;
     private boolean moving = false;
+    private boolean sprinting = false;
+    private boolean turning = false;
 
     private float dashTimer = 0f;
     private float dashCooldownTimer = 0f;
@@ -76,14 +78,20 @@ public class PlayerController {
 
             if (!firstPerson) {
                 float targetYaw = FastMath.atan2(moveDir.x, moveDir.z);
-                facingYaw = lerpAngle(facingYaw, targetYaw, Math.min(1f, TURN_SPEED * tpf));
+                float nextYaw = lerpAngle(facingYaw, targetYaw, Math.min(1f, TURN_SPEED * tpf));
+                turning = Math.abs(nextYaw - facingYaw) > 0.02f;
+                facingYaw = nextYaw;
             } else {
+                turning = false;
                 facingYaw = camYaw;
             }
             moving = true;
+            sprinting = sprint;
             walkCycle += tpf * (sprint ? 16f : 12f);
         } else {
             moving = false;
+            sprinting = false;
+            turning = false;
             if (firstPerson) {
                 facingYaw = camYaw;
             }
@@ -137,5 +145,13 @@ public class PlayerController {
 
     public boolean isMoving() {
         return moving;
+    }
+
+    public boolean isSprinting() {
+        return sprinting;
+    }
+
+    public boolean isTurning() {
+        return turning;
     }
 }

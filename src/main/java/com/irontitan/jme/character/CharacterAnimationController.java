@@ -1,0 +1,288 @@
+package com.irontitan.jme.character;
+
+import com.jme3.anim.Armature;
+import com.jme3.anim.Joint;
+import com.jme3.anim.SkinningControl;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+/**
+ * Reusable procedural skeletal animation controller for the 65-joint Universal Base Character rig.
+ * Since the supplied glTF models contain 0 baked animation clips, this controller drives
+ * the actual skeleton joints with smooth blending across locomotion, combat, and exercise states.
+ */
+public class CharacterAnimationController {
+
+    public enum AnimState {
+        IDLE,
+        WALKING,
+        RUNNING,
+        SPRINTING,
+        TURNING,
+        FLEXING,
+        PUNCHING,
+        KICKING,
+        BLOCKING,
+        BENCH_PRESS,
+        SQUAT,
+        DEADLIFT,
+        BICEP_CURL,
+        SHOULDER_PRESS
+    }
+
+    private enum BoneSlot {
+        PELVIS("pelvis"),
+        SPINE_01("spine_01"),
+        SPINE_02("spine_02"),
+        SPINE_03("spine_03"),
+        HEAD("Head"),
+        UPPERARM_L("upperarm_l"),
+        LOWERARM_L("lowerarm_l"),
+        UPPERARM_R("upperarm_r"),
+        LOWERARM_R("lowerarm_r"),
+        THIGH_L("thigh_l"),
+        CALF_L("calf_l"),
+        FOOT_L("foot_l"),
+        THIGH_R("thigh_r"),
+        CALF_R("calf_r"),
+        FOOT_R("foot_r");
+
+        final String jointName;
+
+        BoneSlot(String jointName) {
+            this.jointName = jointName;
+        }
+    }
+
+    private final Map<BoneSlot, Joint> joints = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Quaternion> restRots = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Quaternion> currentDeltas = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Quaternion> targetDeltas = new EnumMap<>(BoneSlot.class);
+    private Vector3f pelvisRestPos = Vector3f.ZERO;
+    private float currentPelvisDrop = 0f;
+    private float targetPelvisDrop = 0f;
+
+    private AnimState currentState = AnimState.IDLE;
+    private float phase = 0f;
+    private float actionTimer = 0f;
+    private boolean actionLocked = false;
+
+    private final Quaternion scratchQuat = new Quaternion();
+    private final Vector3f scratchVec = new Vector3f();
+
+    public CharacterAnimationController(SkinningControl skinningControl) {
+        if (skinningControl == null) {
+            return;
+        }
+        Armature armature = skinningControl.getArmature();
+        if (armature == null) {
+            return;
+        }
+        for (BoneSlot slot : BoneSlot.values()) {
+            Joint j = armature.getJoint(slot.jointName);
+            if (j != null) {
+                joints.put(slot, j);
+                restRots.put(slot, j.getLocalRotation().clone());
+                currentDeltas.put(slot, new Quaternion());
+                targetDeltas.put(slot, new Quaternion());
+                if (slot == BoneSlot.PELVIS) {
+                    pelvisRestPos = j.getLocalTranslation().clone();
+                }
+            }
+        }
+    }
+
+    public void triggerTimedAction(AnimState state, float durationSeconds) {
+        this.currentState = state;
+        this.actionTimer = durationSeconds;
+        this.actionLocked = true;
+        this.phase = 0f;
+    }
+
+    public void setLocomotionState(AnimState state) {
+        if (actionLocked) {
+            return;
+        }
+        if (this.currentState != state) {
+            this.currentState = state;
+        }
+    }
+
+    public AnimState getCurrentState() {
+        return currentState;
+    }
+
+    public boolean isActionLocked() {
+        return actionLocked;
+    }
+
+    public void update(float tpf) {
+        if (joints.isEmpty()) {
+            return;
+        }
+
+        if (actionLocked) {
+            actionTimer -= tpf;
+            if (actionTimer <= 0f) {
+                actionLocked = false;
+                currentState = AnimState.IDLE;
+            }
+        }
+
+        float speed = switch (currentState) {
+            case IDLE -> 2.0f;
+            case WALKING -> 7.5f;
+            case RUNNING -> 11.5f;
+            case SPRINTING -> 15.0f;
+            case TURNING -> 6.0f;
+            case PUNCHING, KICKING -> 12.0f;
+            case FLEXING, BLOCKING -> 4.0f;
+            case BENCH_PRESS, SQUAT, DEADLIFT, BICEP_CURL, SHOULDER_PRESS -> 3.4f;
+        };
+        phase += tpf * speed;
+
+        resetTargets();
+        computeTargetPose();
+
+        // Smooth blend to avoid any animation snapping
+        float blend = Math.min(1f, 12.0f * tpf);
+        currentPelvisDrop = FastMath.interpolateLinear(blend, currentPelvisDrop, targetPelvisDrop);
+
+        for (Map.Entry<BoneSlot, Joint> entry : joints.entrySet()) {
+            BoneSlot slot = entry.getKey();
+            Joint joint = entry.getValue();
+            Quaternion cur = currentDeltas.get(slot);
+            Quaternion tgt = targetDeltas.get(slot);
+            cur.slerp(tgt, blend);
+            joint.setLocalRotation(restRots.get(slot).mult(cur, scratchQuat));
+            if (slot == BoneSlot.PELVIS) {
+                scratchVec.set(pelvisRestPos.x, pelvisRestPos.y, pelvisRestPos.z - currentPelvisDrop);
+                joint.setLocalTranslation(scratchVec);
+            }
+        }
+    }
+
+    private void resetTargets() {
+        targetPelvisDrop = 0f;
+        for (Quaternion q : targetDeltas.values()) {
+            q.loadIdentity();
+        }
+    }
+
+    private void computeTargetPose() {
+        float s = FastMath.sin(phase);
+        float c = FastMath.cos(phase);
+
+        switch (currentState) {
+            case IDLE -> {
+                setEuler(BoneSlot.SPINE_02, s * 0.03f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, 0f, 0f, 0.08f + s * 0.02f);
+                setEuler(BoneSlot.UPPERARM_R, 0f, 0f, -0.08f - s * 0.02f);
+                setEuler(BoneSlot.LOWERARM_L, -0.15f, 0f, 0f);
+                setEuler(BoneSlot.LOWERARM_R, -0.15f, 0f, 0f);
+            }
+            case WALKING -> applyStride(0.45f, 0.50f, 0.05f, s, c);
+            case RUNNING -> applyStride(0.75f, 0.90f, 0.14f, s, c);
+            case SPRINTING -> applyStride(0.95f, 1.15f, 0.24f, s, c);
+            case TURNING -> {
+                setEuler(BoneSlot.SPINE_02, 0f, s * 0.16f, 0f);
+                setEuler(BoneSlot.HEAD, 0f, s * 0.22f, 0f);
+                setEuler(BoneSlot.THIGH_L, s * 0.18f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_R, -s * 0.18f, 0f, 0f);
+            }
+            case FLEXING -> {
+                setEuler(BoneSlot.SPINE_02, -0.08f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, 0.20f, 0f, 1.25f);
+                setEuler(BoneSlot.UPPERARM_R, 0.20f, 0f, -1.25f);
+                setEuler(BoneSlot.LOWERARM_L, -1.65f - s * 0.12f, 0f, 0f);
+                setEuler(BoneSlot.LOWERARM_R, -1.65f - s * 0.12f, 0f, 0f);
+            }
+            case PUNCHING -> {
+                float jab = Math.max(0f, s);
+                float cross = Math.max(0f, -s);
+                setEuler(BoneSlot.SPINE_02, 0.08f, (jab - cross) * 0.28f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.65f - jab * 0.75f, 0f, 0.25f);
+                setEuler(BoneSlot.LOWERARM_L, -1.20f + jab * 1.05f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_R, -0.65f - cross * 0.75f, 0f, -0.25f);
+                setEuler(BoneSlot.LOWERARM_R, -1.20f + cross * 1.05f, 0f, 0f);
+            }
+            case KICKING -> {
+                float kick = Math.max(0f, s);
+                setEuler(BoneSlot.SPINE_02, -0.18f * kick, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.75f, 0f, 0.35f);
+                setEuler(BoneSlot.UPPERARM_R, -0.75f, 0f, -0.35f);
+                setEuler(BoneSlot.THIGH_R, -kick * 1.15f, 0f, 0f);
+                setEuler(BoneSlot.CALF_R, kick * 0.35f, 0f, 0f);
+            }
+            case BLOCKING -> {
+                setEuler(BoneSlot.SPINE_02, 0.14f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.95f, 0.25f, 0.20f);
+                setEuler(BoneSlot.LOWERARM_L, -1.45f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_R, -0.95f, -0.25f, -0.20f);
+                setEuler(BoneSlot.LOWERARM_R, -1.45f, 0f, 0f);
+            }
+            case SQUAT -> {
+                float rep = (s + 1f) * 0.5f;
+                targetPelvisDrop = rep * 0.34f;
+                setEuler(BoneSlot.SPINE_01, rep * 0.22f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_L, -rep * 1.15f, 0f, 0f);
+                setEuler(BoneSlot.CALF_L, rep * 1.25f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_R, -rep * 1.15f, 0f, 0f);
+                setEuler(BoneSlot.CALF_R, rep * 1.25f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.80f, 0f, 0.55f);
+                setEuler(BoneSlot.UPPERARM_R, -0.80f, 0f, -0.55f);
+                setEuler(BoneSlot.LOWERARM_L, -1.20f, 0f, 0f);
+                setEuler(BoneSlot.LOWERARM_R, -1.20f, 0f, 0f);
+            }
+            case DEADLIFT -> {
+                float rep = (s + 1f) * 0.5f;
+                targetPelvisDrop = rep * 0.20f;
+                setEuler(BoneSlot.SPINE_01, rep * 0.55f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_L, -rep * 0.65f, 0f, 0f);
+                setEuler(BoneSlot.CALF_L, rep * 0.65f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_R, -rep * 0.65f, 0f, 0f);
+                setEuler(BoneSlot.CALF_R, rep * 0.65f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.25f, 0f, 0.12f);
+                setEuler(BoneSlot.UPPERARM_R, -0.25f, 0f, -0.12f);
+            }
+            case BICEP_CURL -> {
+                float rep = (s + 1f) * 0.5f;
+                setEuler(BoneSlot.UPPERARM_L, 0.08f, 0f, 0.10f);
+                setEuler(BoneSlot.UPPERARM_R, 0.08f, 0f, -0.10f);
+                setEuler(BoneSlot.LOWERARM_L, -0.20f - rep * 1.55f, 0f, 0f);
+                setEuler(BoneSlot.LOWERARM_R, -0.20f - rep * 1.55f, 0f, 0f);
+            }
+            case SHOULDER_PRESS, BENCH_PRESS -> {
+                float rep = (s + 1f) * 0.5f;
+                setEuler(BoneSlot.UPPERARM_L, -0.40f - rep * 0.85f, 0f, 0.85f - rep * 0.35f);
+                setEuler(BoneSlot.UPPERARM_R, -0.40f - rep * 0.85f, 0f, -0.85f + rep * 0.35f);
+                setEuler(BoneSlot.LOWERARM_L, -1.35f + rep * 1.15f, 0f, 0f);
+                setEuler(BoneSlot.LOWERARM_R, -1.35f + rep * 1.15f, 0f, 0f);
+            }
+        }
+    }
+
+    private void applyStride(float legAmp, float armAmp, float lean, float s, float c) {
+        targetPelvisDrop = Math.abs(c) * 0.03f;
+        setEuler(BoneSlot.SPINE_01, lean, s * 0.06f, 0f);
+        setEuler(BoneSlot.THIGH_L, s * legAmp, 0f, 0f);
+        setEuler(BoneSlot.CALF_L, Math.max(0f, -c) * legAmp * 0.9f, 0f, 0f);
+        setEuler(BoneSlot.THIGH_R, -s * legAmp, 0f, 0f);
+        setEuler(BoneSlot.CALF_R, Math.max(0f, c) * legAmp * 0.9f, 0f, 0f);
+        setEuler(BoneSlot.UPPERARM_L, -s * armAmp, 0f, 0.10f);
+        setEuler(BoneSlot.LOWERARM_L, -0.35f - Math.max(0f, -s) * 0.35f, 0f, 0f);
+        setEuler(BoneSlot.UPPERARM_R, s * armAmp, 0f, -0.10f);
+        setEuler(BoneSlot.LOWERARM_R, -0.35f - Math.max(0f, s) * 0.35f, 0f, 0f);
+    }
+
+    private void setEuler(BoneSlot slot, float rx, float ry, float rz) {
+        Quaternion q = targetDeltas.get(slot);
+        if (q != null) {
+            q.fromAngles(rx, ry, rz);
+        }
+    }
+}

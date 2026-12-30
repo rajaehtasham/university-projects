@@ -154,57 +154,43 @@ public class GymZoneBuilder {
         addTwoToneWall(wallsNode, "EastWall", wallThick, IronTitan3DApp.GYM_DEPTH,
                 halfW + wallThick * 0.5f, 0f, lowerH, stripeH, upperH, lowerMat, stripeMat, upperMat, topTrimMat);
 
-        // Main North wall: Big "IRON TITAN GYM" logo + Ronnie Coleman framed poster + quote murals
+        // Main North wall: Big "IRON TITAN GYM" logo + large high-contrast quote murals
         addWallQuad(wallsNode, assetManager, "LogoMural",
                 GymTextureGenerator.createLogoMuralTexture(),
-                7.2f, 1.75f, 1.2f, 2.05f, -halfD + 0.03f, 0f);
-
-        // Framed Ronnie Coleman poster (495x619 -> 4:5 aspect) with "LIGHT WEIGHT BABY!" header above
-        addFramedPosterWithHeader(
-                wallsNode, assetManager, "RonnieColemanPoster",
-                "Textures/Posters/ronnie_coleman.jpg",
-                GymTextureGenerator.createLightWeightBabyBannerTexture(),
-                1.60f, 2.00f,
-                -5.4f, 1.48f, -halfD + 0.04f, 0f
-        );
-
-        addWallQuad(wallsNode, assetManager, "Quote_NoPainNoGain",
-                GymTextureGenerator.createQuoteMuralTexture("NO PAIN, NO GAIN", new Color(34, 24, 28), new Color(130, 38, 22)),
-                5.6f, 1.65f, -12.6f, 2.05f, -halfD + 0.03f, 0f);
+                7.6f, 1.85f, 0.6f, 2.10f, -halfD + 0.03f, 0f);
 
         addWallQuad(wallsNode, assetManager, "Quote_TrainInsane",
-                GymTextureGenerator.createQuoteMuralTexture("TRAIN INSANE OR REMAIN THE SAME", new Color(24, 34, 52), new Color(46, 78, 128)),
-                6.4f, 1.75f, 11.2f, 2.05f, -halfD + 0.03f, 0f);
+                GymTextureGenerator.createQuoteMuralTexture("TRAIN INSANE OR REMAIN THE SAME", new Color(24, 34, 52), new Color(75, 145, 225)),
+                6.8f, 1.95f, 13.0f, 2.05f, -halfD + 0.03f, 0f);
 
-        // West wall: 2 quote murals
+        // West wall quote murals (spaced cleanly between Sam Sulek and David Laid posters)
         addWallQuad(wallsNode, assetManager, "Quote_Discipline",
-                GymTextureGenerator.createQuoteMuralTexture("DISCIPLINE BEATS MOTIVATION", new Color(40, 28, 20), new Color(145, 70, 22)),
-                6.4f, 1.8f, -halfW + 0.03f, 2.05f, -5.8f, FastMath.HALF_PI);
+                GymTextureGenerator.createQuoteMuralTexture("DISCIPLINE BEATS MOTIVATION", new Color(40, 28, 20), new Color(225, 125, 45)),
+                6.6f, 1.95f, -halfW + 0.03f, 2.05f, -8.2f, FastMath.HALF_PI);
 
         addWallQuad(wallsNode, assetManager, "Quote_SweatNow",
-                GymTextureGenerator.createQuoteMuralTexture("SWEAT NOW, SHINE LATER", new Color(18, 44, 56), new Color(30, 102, 124)),
-                6.4f, 1.8f, -halfW + 0.03f, 2.05f, 5.2f, FastMath.HALF_PI);
+                GymTextureGenerator.createQuoteMuralTexture("SWEAT NOW, SHINE LATER", new Color(18, 44, 56), new Color(55, 175, 205)),
+                6.6f, 1.95f, -halfW + 0.03f, 2.05f, 2.6f, FastMath.HALF_PI);
 
-        // East wall: 2 quote murals
+        // East wall quote murals (spaced cleanly between Kevin Levrone and Conor McGregor posters)
         addWallQuad(wallsNode, assetManager, "Quote_TodaysPain",
-                GymTextureGenerator.createQuoteMuralTexture("TODAY'S PAIN IS TOMORROW'S POWER", new Color(28, 32, 46), new Color(70, 82, 122)),
-                6.6f, 1.8f, halfW - 0.03f, 2.05f, -5.8f, -FastMath.HALF_PI);
+                GymTextureGenerator.createQuoteMuralTexture("TODAY'S PAIN IS TOMORROW'S POWER", new Color(28, 32, 46), new Color(115, 135, 215)),
+                6.8f, 1.95f, halfW - 0.03f, 2.05f, -8.2f, -FastMath.HALF_PI);
 
         addWallQuad(wallsNode, assetManager, "Quote_BeStronger",
-                GymTextureGenerator.createQuoteMuralTexture("BE STRONGER THAN YOUR EXCUSES", new Color(54, 18, 22), new Color(145, 28, 34)),
-                6.6f, 1.8f, halfW - 0.03f, 2.05f, 5.2f, -FastMath.HALF_PI);
+                GymTextureGenerator.createQuoteMuralTexture("BE STRONGER THAN YOUR EXCUSES", new Color(54, 18, 22), new Color(220, 62, 62)),
+                6.8f, 1.95f, halfW - 0.03f, 2.05f, 2.6f, -FastMath.HALF_PI);
 
-        // South wall: Framed posters & wall mirrors
-        addWallQuad(wallsNode, assetManager, "Poster_Classic",
-                GymTextureGenerator.createPosterTexture("TITAN CLASSIC", "STRENGTH MEET", new Color(30, 35, 50), new Color(140, 55, 22)),
-                1.4f, 2.0f, -11.5f, 1.85f, halfD - 0.03f, FastMath.PI);
+        // All 8 bodybuilding legend framed posters distributed across North, West, East, and South walls
+        wallsNode.attachChild(GymPosterSystem.buildAllLegendPosters(assetManager, darkSteelMat));
 
-        addWallQuad(wallsNode, assetManager, "Poster_BoxingNight",
-                GymTextureGenerator.createPosterTexture("BOXING NIGHT", "MAIN EVENT", new Color(64, 16, 22), new Color(165, 32, 32)),
-                1.4f, 2.0f, 11.5f, 1.85f, halfD - 0.03f, FastMath.PI);
+        // South wall: Wall mirrors + No Pain No Gain large quote
+        addWallQuad(wallsNode, assetManager, "Quote_NoPainNoGain",
+                GymTextureGenerator.createQuoteMuralTexture("NO PAIN, NO GAIN", new Color(34, 24, 28), new Color(225, 85, 45)),
+                6.4f, 1.95f, 11.8f, 2.05f, halfD - 0.03f, FastMath.PI);
 
-        addBox(wallsNode, "SouthMirror_1", 3.4f, 1.9f, 0.05f, -4.5f, 1.65f, halfD - 0.03f, glassMat);
-        addBox(wallsNode, "SouthMirror_2", 3.4f, 1.9f, 0.05f, 4.5f, 1.65f, halfD - 0.03f, glassMat);
+        addBox(wallsNode, "SouthMirror_1", 3.4f, 1.9f, 0.05f, -4.2f, 1.65f, halfD - 0.03f, glassMat);
+        addBox(wallsNode, "SouthMirror_2", 3.4f, 1.9f, 0.05f, 4.2f, 1.65f, halfD - 0.03f, glassMat);
 
         wallsNode.setShadowMode(ShadowMode.Receive);
         return wallsNode;
@@ -267,6 +253,7 @@ public class GymZoneBuilder {
         geo.setLocalTranslation(-w * 0.5f, -h * 0.5f, 0f);
         Material mat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
         mat.setTexture("ColorMap", tex);
+        mat.setColor("Color", new ColorRGBA(0.94f, 0.94f, 0.94f, 1f));
         geo.setMaterial(mat);
         holder.attachChild(geo);
         holder.setLocalTranslation(x, y, z);

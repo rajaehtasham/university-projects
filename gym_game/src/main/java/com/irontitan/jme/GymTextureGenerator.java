@@ -6,6 +6,7 @@ import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 
+import javax.imageio.ImageIO;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
@@ -14,6 +15,8 @@ import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.Random;
 
@@ -147,25 +150,91 @@ public final class GymTextureGenerator {
     }
 
     public static Texture2D createQuoteMuralTexture(String quote, Color accentA, Color accentB) {
-        int w = 768;
-        int h = 256;
+        int w = 1024;
+        int h = 320;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
 
-        GradientPaint bg = new GradientPaint(0, 0, accentA, w, h, accentB);
+        // High-contrast dark backing so white/gold lettering pops from across the gym
+        GradientPaint bg = new GradientPaint(0, 0, new Color(16, 18, 22), w, h, accentA.darker());
         g.setPaint(bg);
         g.fillRect(0, 0, w, h);
 
-        g.setColor(new Color(255, 255, 255, 190));
-        g.setStroke(new BasicStroke(6f));
+        // Bold accent border
+        g.setColor(accentB);
+        g.setStroke(new BasicStroke(10f));
         g.drawRect(10, 10, w - 20, h - 20);
 
-        // Auto-fit font size for long quotes
-        int fontSize = quote.length() > 26 ? 40 : 52;
-        g.setFont(new Font("Impact", Font.BOLD, fontSize));
-        drawCenteredText(g, quote, w, 145, Color.WHITE, new Color(0, 0, 0, 180));
+        // Split long quotes into 2 crisp lines so font stays large & readable at distance
+        String upper = quote.toUpperCase();
+        String[] lines = splitTwoLines(upper, 20);
+        if (lines.length == 1) {
+            g.setFont(new Font("Impact", Font.BOLD, 82));
+            drawCenteredText(g, lines[0], w, 192, new Color(248, 248, 245), new Color(0, 0, 0, 235));
+        } else {
+            g.setFont(new Font("Impact", Font.BOLD, 66));
+            drawCenteredText(g, lines[0], w, 138, new Color(248, 248, 245), new Color(0, 0, 0, 235));
+            drawCenteredText(g, lines[1], w, 232, new Color(255, 208, 92), new Color(0, 0, 0, 235));
+        }
         g.dispose();
         return toClampTexture(img);
+    }
+
+    public static Texture2D createPosterHeaderTexture(String personality, String quote, Color accent) {
+        int w = 768;
+        int h = 192;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = prepareGraphics(img);
+
+        g.setPaint(new GradientPaint(0, 0, new Color(14, 15, 18), w, h, new Color(28, 24, 24)));
+        g.fillRect(0, 0, w, h);
+
+        g.setColor(accent);
+        g.setStroke(new BasicStroke(8f));
+        g.drawRect(6, 6, w - 12, h - 12);
+
+        g.setFont(new Font("SansSerif", Font.BOLD, 28));
+        drawCenteredText(g, personality.toUpperCase(), w, 56, accent.brighter(), Color.BLACK);
+
+        int quoteSize = quote.length() > 22 ? 48 : 62;
+        g.setFont(new Font("Impact", Font.BOLD, quoteSize));
+        drawCenteredText(g, quote.toUpperCase(), w, 146, new Color(255, 224, 102), Color.BLACK);
+
+        g.dispose();
+        return toClampTexture(img);
+    }
+
+    public static BufferedImage loadPosterBufferedImage(String resourcePath) {
+        try (InputStream in = GymTextureGenerator.class.getClassLoader().getResourceAsStream(resourcePath)) {
+            if (in != null) {
+                return ImageIO.read(in);
+            }
+        } catch (IOException ignored) {
+        }
+        return null;
+    }
+
+    public static Texture2D toPosterTexture(BufferedImage img) {
+        return toClampTexture(img);
+    }
+
+    private static String[] splitTwoLines(String text, int maxFirstLine) {
+        if (text.length() <= maxFirstLine) {
+            return new String[]{text};
+        }
+        int mid = text.length() / 2;
+        int bestSplit = -1;
+        int bestDist = Integer.MAX_VALUE;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == ' ' && Math.abs(i - mid) < bestDist) {
+                bestDist = Math.abs(i - mid);
+                bestSplit = i;
+            }
+        }
+        if (bestSplit > 0) {
+            return new String[]{text.substring(0, bestSplit), text.substring(bestSplit + 1)};
+        }
+        return new String[]{text};
     }
 
     public static Texture2D createLightWeightBabyBannerTexture() {

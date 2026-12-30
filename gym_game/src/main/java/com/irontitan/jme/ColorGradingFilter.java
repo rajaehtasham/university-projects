@@ -7,14 +7,15 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 
 /**
- * Custom post-processing color grading & vignette filter:
- * boosts contrast/saturation, applies warm highlights + cool shadows, and adds subtle vignette.
+ * Custom post-processing color grading & subtle vignette filter tuned for a bright,
+ * modern commercial gym with lifted shadows and natural contrast.
  */
 public class ColorGradingFilter extends Filter {
 
-    private float contrast = 1.12f;
-    private float saturation = 1.16f;
-    private float vignetteStrength = 0.28f;
+    private float exposure = 1.22f;
+    private float contrast = 1.04f;
+    private float saturation = 1.10f;
+    private float vignetteStrength = 0.12f;
 
     public ColorGradingFilter() {
         super("ColorGradingFilter");
@@ -24,6 +25,7 @@ public class ColorGradingFilter extends Filter {
     protected void initFilter(AssetManager manager, RenderManager renderManager,
                               ViewPort vp, int w, int h) {
         material = new Material(manager, "Shaders/Post/ColorGrading.j3md");
+        material.setFloat("Exposure", exposure);
         material.setFloat("Contrast", contrast);
         material.setFloat("Saturation", saturation);
         material.setFloat("VignetteStrength", vignetteStrength);
@@ -32,6 +34,11 @@ public class ColorGradingFilter extends Filter {
     @Override
     protected Material getMaterial() {
         return material;
+    }
+
+    public void setExposure(float exposure) {
+        this.exposure = exposure;
+        if (material != null) material.setFloat("Exposure", exposure);
     }
 
     public void setContrast(float contrast) {

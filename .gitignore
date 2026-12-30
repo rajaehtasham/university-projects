@@ -1,0 +1,24 @@
+# Compiled class files
+out/
+build/
+*.class
+sources.txt
+
+# Gradle
+.gradle/
+gradle-app.setting
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS / Saves
+.DS_Store
+Thumbs.db
+*.sav
+irontitan_save.dat

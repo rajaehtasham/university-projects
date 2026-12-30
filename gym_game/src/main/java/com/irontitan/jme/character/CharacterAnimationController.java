@@ -38,7 +38,7 @@ public class CharacterAnimationController {
         SHOULDER_PRESS
     }
 
-    private enum BoneSlot {
+    public enum BoneSlot {
         PELVIS("pelvis"),
         SPINE_01("spine_01"),
         SPINE_02("spine_02"),
@@ -57,7 +57,35 @@ public class CharacterAnimationController {
         FOOT_L("foot_l"),
         THIGH_R("thigh_r"),
         CALF_R("calf_r"),
-        FOOT_R("foot_r");
+        FOOT_R("foot_r"),
+        INDEX_01_L("index_01_l"),
+        INDEX_02_L("index_02_l"),
+        INDEX_03_L("index_03_l"),
+        MIDDLE_01_L("middle_01_l"),
+        MIDDLE_02_L("middle_02_l"),
+        MIDDLE_03_L("middle_03_l"),
+        RING_01_L("ring_01_l"),
+        RING_02_L("ring_02_l"),
+        RING_03_L("ring_03_l"),
+        PINKY_01_L("pinky_01_l"),
+        PINKY_02_L("pinky_02_l"),
+        PINKY_03_L("pinky_03_l"),
+        THUMB_01_L("thumb_01_l"),
+        THUMB_02_L("thumb_02_l"),
+        INDEX_01_R("index_01_r"),
+        INDEX_02_R("index_02_r"),
+        INDEX_03_R("index_03_r"),
+        MIDDLE_01_R("middle_01_r"),
+        MIDDLE_02_R("middle_02_r"),
+        MIDDLE_03_R("middle_03_r"),
+        RING_01_R("ring_01_r"),
+        RING_02_R("ring_02_r"),
+        RING_03_R("ring_03_r"),
+        PINKY_01_R("pinky_01_r"),
+        PINKY_02_R("pinky_02_r"),
+        PINKY_03_R("pinky_03_r"),
+        THUMB_01_R("thumb_01_r"),
+        THUMB_02_R("thumb_02_r");
 
         final String jointName;
 
@@ -67,7 +95,7 @@ public class CharacterAnimationController {
     }
 
     // T-pose to natural arms-down angle (~71 degrees)
-    private static final float ARM_DOWN_Z = 1.24f;
+    public static final float ARM_DOWN_Z = 1.24f;
 
     private final Map<BoneSlot, Joint> joints = new EnumMap<>(BoneSlot.class);
     private final Map<BoneSlot, Quaternion> restLocalRots = new EnumMap<>(BoneSlot.class);
@@ -84,6 +112,7 @@ public class CharacterAnimationController {
     private float phase = 0f;
     private float actionTimer = 0f;
     private boolean actionLocked = false;
+    private boolean manualPoseMode = false;
 
     private final Quaternion scratchA = new Quaternion();
     private final Quaternion scratchB = new Quaternion();
@@ -143,6 +172,72 @@ public class CharacterAnimationController {
         return actionLocked;
     }
 
+    public void setManualPoseMode(boolean manualPoseMode) {
+        this.manualPoseMode = manualPoseMode;
+        if (manualPoseMode) {
+            this.actionLocked = false;
+        }
+    }
+
+    public void clearManualTargets() {
+        resetTargets();
+    }
+
+    public void setBoneCharEuler(BoneSlot slot, float rx, float ry, float rz) {
+        setCharEuler(slot, rx, ry, rz);
+    }
+
+    public void setBoneArmPose(BoneSlot slot, float swingX, float twistY, float abductZ) {
+        setArmPose(slot, slot == BoneSlot.UPPERARM_L, swingX, twistY, abductZ);
+    }
+
+    public void setPelvisDrop(float drop) {
+        this.targetPelvisDrop = drop;
+    }
+
+    /**
+     * Curls all fingers and thumb of the specified hand (0 = relaxed open, 1 = tight fist/barbell grip).
+     */
+    public void setFingerCurl(boolean left, float curl) {
+        float c = FastMath.clamp(curl, 0f, 1f);
+        float dir = left ? -1f : 1f;
+        float k1 = dir * 1.15f * c;
+        float k2 = dir * 1.25f * c;
+        float k3 = dir * 0.95f * c;
+
+        if (left) {
+            setCharEuler(BoneSlot.INDEX_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.INDEX_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.INDEX_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.MIDDLE_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.MIDDLE_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.MIDDLE_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.RING_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.RING_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.RING_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.PINKY_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.PINKY_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.PINKY_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.THUMB_01_L, 0.55f * c, 0.45f * c, -0.45f * c);
+            setCharEuler(BoneSlot.THUMB_02_L, 0.65f * c, 0f, 0f);
+        } else {
+            setCharEuler(BoneSlot.INDEX_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.INDEX_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.INDEX_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.MIDDLE_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.MIDDLE_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.MIDDLE_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.RING_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.RING_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.RING_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.PINKY_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.PINKY_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.PINKY_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.THUMB_01_R, 0.55f * c, -0.45f * c, 0.45f * c);
+            setCharEuler(BoneSlot.THUMB_02_R, 0.65f * c, 0f, 0f);
+        }
+    }
+
     public void update(float tpf) {
         if (joints.isEmpty()) {
             return;
@@ -168,8 +263,10 @@ public class CharacterAnimationController {
         };
         phase += tpf * speed;
 
-        resetTargets();
-        computeTargetPose();
+        if (!manualPoseMode) {
+            resetTargets();
+            computeTargetPose();
+        }
 
         // Smooth slerp blending prevents animation snapping
         float blend = Math.min(1f, 11.0f * tpf);

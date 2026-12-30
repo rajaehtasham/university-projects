@@ -26,6 +26,18 @@ java {
     }
 }
 
+sourceSets {
+    main {
+        java {
+            srcDirs = ['src/main/java', 'src']
+            include 'com/irontitan/jme/**'
+            include 'com/irontitan/model/CharacterStats.java'
+            include 'com/irontitan/model/MuscleGroup.java'
+            include 'com/irontitan/model/Exercise.java'
+        }
+    }
+}
+
 application {
     mainClass = 'com.irontitan.jme.IronTitan3DApp'
     applicationDefaultJvmArgs = [

@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+
+{% block title %}Membership Plans | Apex Gym Management{% endblock %}
+{% block page_title %}Membership Plans{% endblock %}
+{% block page_subtitle %}Configure gym subscription tiers and pricing{% endblock %}
+
+{% block topbar_actions %}
+<button class="btn btn-accent btn-sm" data-bs-toggle="modal" data-bs-target="#addPlanModal">
+    <i class="bi bi-plus-lg me-1"></i>Add Plan
+</button>
+{% endblock %}
+
+{% block content %}
+<!-- Search Bar -->
+<div class="gym-card p-3 mb-4">
+    <form method="GET" action="{{ url_for('membership_plans') }}" class="row g-2 align-items-end">
+        <div class="col-12 col-md-8">
+            <label class="form-label mb-1">Search Plans</label>
+            <input type="text" name="q" value="{{ search_query }}" class="form-control" placeholder="Plan name or description...">
+        </div>
+        <div class="col-12 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-accent flex-grow-1"><i class="bi bi-search me-1"></i>Search</button>
+            <a href="{{ url_for('membership_plans') }}" class="btn btn-outline-secondary">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Plans Table -->
+<div class="gym-card">
+    <div class="card-header bg-transparent border-bottom border-secondary-subtle px-4 py-3">
+        <span class="fw-semibold">Available Plans ({{ plans|length }})</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-dark-custom table-hover">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Plan Name</th>
+                    <th>Duration</th>
+                    <th>Price</th>
+                    <th>Description</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in plans %}
+                <tr>
+                    <td class="text-secondary">#{{ p.PlanID }}</td>
+                    <td class="fw-semibold">{{ p.PlanName }}</td>
+                    <td><span class="badge badge-soft-info">{{ p.DurationMonths }} Month(s)</span></td>
+                    <td class="fw-semibold text-success">Rs. {{ "{:,.2f}".format(p.Price) }}</td>
+                    <td class="text-secondary">{{ p.Description or '-' }}</td>
+                    <td class="text-end text-nowrap">
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-info me-1"
+                            data-bs-toggle="modal"
+                            data-bs-target="#editPlanModal"
+                            data-edit-modal="#editPlanModal"
+                            data-action-url="{{ url_for('edit_membership_plan', plan_id=p.PlanID) }}"
+                            data-field-plan_name="{{ p.PlanName }}"
+                            data-field-duration_months="{{ p.DurationMonths }}"
+                            data-field-price="{{ p.Price }}"
+                            data-field-description="{{ p.Description or '' }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-danger"
+                            data-bs-toggle="modal"
+                            data-bs-target="#deleteConfirmModal"
+                            data-delete-url="{{ url_for('delete_membership_plan', plan_id=p.PlanID) }}"
+                            data-delete-name="plan {{ p.PlanName }}">
+                            <i class="bi bi-trash3"></i>
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-secondary py-4">No membership plans found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Plan Modal -->
+<div class="modal fade" id="addPlanModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('add_membership_plan') }}" class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-card-checklist text-warning me-2"></i>Add Membership Plan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Plan Name *</label>
+                        <input type="text" name="plan_name" class="form-control" maxlength="50" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required>
+                        <div class="invalid-feedback">Plan Name must contain only alphabets.</div>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Duration (Months) *</label>
+                            <input type="number" min="1" step="1" name="duration_months" class="form-control" required>
+                            <div class="invalid-feedback">Duration must be a positive whole number.</div>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Price (Rs.) *</label>
+                            <input type="number" step="0.01" min="0" name="price" class="form-control" required>
+                            <div class="invalid-feedback">Price / Fee must be a valid non-negative number.</div>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label">Description</label>
+                        <textarea name="description" class="form-control" rows="2" maxlength="255"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Save Plan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Plan Modal -->
+<div class="modal fade" id="editPlanModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="" class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-pencil-square text-info me-2"></i>Edit Membership Plan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Plan Name *</label>
+                        <input type="text" name="plan_name" class="form-control" maxlength="50" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required>
+                        <div class="invalid-feedback">Plan Name must contain only alphabets.</div>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Duration (Months) *</label>
+                            <input type="number" min="1" step="1" name="duration_months" class="form-control" required>
+                            <div class="invalid-feedback">Duration must be a positive whole number.</div>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Price (Rs.) *</label>
+                            <input type="number" step="0.01" min="0" name="price" class="form-control" required>
+                            <div class="invalid-feedback">Price / Fee must be a valid non-negative number.</div>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label">Description</label>
+                        <textarea name="description" class="form-control" rows="2" maxlength="255"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Update Plan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

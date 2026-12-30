@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+
+{% block title %}Trainers | Apex Gym Management{% endblock %}
+{% block page_title %}Trainers{% endblock %}
+{% block page_subtitle %}Manage coaching staff and specializations{% endblock %}
+
+{% block topbar_actions %}
+<button class="btn btn-accent btn-sm" data-bs-toggle="modal" data-bs-target="#addTrainerModal">
+    <i class="bi bi-plus-lg me-1"></i>Add Trainer
+</button>
+{% endblock %}
+
+{% block content %}
+<!-- Search & Filter Bar -->
+<div class="gym-card p-3 mb-4">
+    <form method="GET" action="{{ url_for('trainers') }}" class="row g-2 align-items-end">
+        <div class="col-12 col-md-5">
+            <label class="form-label mb-1">Search Trainers</label>
+            <input type="text" name="q" value="{{ search_query }}" class="form-control" placeholder="Name, email, or specialization...">
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label mb-1">Specialization</label>
+            <select name="specialization" class="form-select">
+                <option value="">All Specializations</option>
+                {% for spec in specializations %}
+                    <option value="{{ spec }}" {% if spec_filter == spec %}selected{% endif %}>{{ spec }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-accent flex-grow-1"><i class="bi bi-search me-1"></i>Filter</button>
+            <a href="{{ url_for('trainers') }}" class="btn btn-outline-secondary">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Trainers Table -->
+<div class="gym-card">
+    <div class="card-header bg-transparent border-bottom border-secondary-subtle px-4 py-3">
+        <span class="fw-semibold">Trainers ({{ trainers|length }})</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-dark-custom table-hover">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Full Name</th>
+                    <th>Specialization</th>
+                    <th>Phone</th>
+                    <th>Email</th>
+                    <th>Salary</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in trainers %}
+                <tr>
+                    <td class="text-secondary">#{{ t.TrainerID }}</td>
+                    <td class="fw-semibold">{{ t.FirstName }} {{ t.LastName }}</td>
+                    <td><span class="badge badge-soft-info">{{ t.Specialization or '-' }}</span></td>
+                    <td>{{ t.Phone or '-' }}</td>
+                    <td>{{ t.Email or '-' }}</td>
+                    <td class="fw-semibold">{% if t.Salary is not none %}Rs. {{ "{:,.2f}".format(t.Salary) }}{% else %}-{% endif %}</td>
+                    <td class="text-end text-nowrap">
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-info me-1"
+                            data-bs-toggle="modal"
+                            data-bs-target="#editTrainerModal"
+                            data-edit-modal="#editTrainerModal"
+                            data-action-url="{{ url_for('edit_trainer', trainer_id=t.TrainerID) }}"
+                            data-field-first_name="{{ t.FirstName }}"
+                            data-field-last_name="{{ t.LastName }}"
+                            data-field-specialization="{{ t.Specialization or '' }}"
+                            data-field-phone="{{ t.Phone or '' }}"
+                            data-field-email="{{ t.Email or '' }}"
+                            data-field-salary="{{ t.Salary if t.Salary is not none else '' }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-danger"
+                            data-bs-toggle="modal"
+                            data-bs-target="#deleteConfirmModal"
+                            data-delete-url="{{ url_for('delete_trainer', trainer_id=t.TrainerID) }}"
+                            data-delete-name="trainer {{ t.FirstName }} {{ t.LastName }}">
+                            <i class="bi bi-trash3"></i>
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center text-secondary py-4">No trainers match your criteria.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Trainer Modal -->
+<div class="modal fade" id="addTrainerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('add_trainer') }}" class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-person-plus-fill text-warning me-2"></i>Add New Trainer</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">First Name *</label>
+                            <input type="text" name="first_name" class="form-control" maxlength="50" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required>
+                            <div class="invalid-feedback">First Name must contain only alphabets.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Last Name *</label>
+                            <input type="text" name="last_name" class="form-control" maxlength="50" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required>
+                            <div class="invalid-feedback">Last Name must contain only alphabets.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Specialization</label>
+                            <input type="text" name="specialization" class="form-control" maxlength="100" placeholder="Weight Training, Cardio, etc.">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Salary (Rs.)</label>
+                            <input type="number" step="0.01" min="0" name="salary" class="form-control" placeholder="45000.00">
+                            <div class="invalid-feedback">Salary must be a valid non-negative number.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Phone</label>
+                            <input type="text" name="phone" class="form-control" maxlength="20" inputmode="numeric" pattern="[0-9]+" title="Numbers only">
+                            <div class="invalid-feedback">Phone must contain only numerical digits.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Email</label>
+                            <input type="email" name="email" class="form-control" maxlength="100">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Save Trainer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Trainer Modal -->
+<div class="modal fade" id="editTrainerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="" class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-pencil-square text-info me-2"></i>Edit Trainer</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">First Name *</label>
+                            <input type="text" name="first_name" class="form-control" maxlength="50" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required>
+                            <div class="invalid-feedback">First Name must contain only alphabets.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Last Name *</label>
+                            <input type="text" name="last_name" class="form-control" maxlength="50" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required>
+                            <div class="invalid-feedback">Last Name must contain only alphabets.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Specialization</label>
+                            <input type="text" name="specialization" class="form-control" maxlength="100">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Salary (Rs.)</label>
+                            <input type="number" step="0.01" min="0" name="salary" class="form-control">
+                            <div class="invalid-feedback">Salary must be a valid non-negative number.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Phone</label>
+                            <input type="text" name="phone" class="form-control" maxlength="20" inputmode="numeric" pattern="[0-9]+" title="Numbers only">
+                            <div class="invalid-feedback">Phone must contain only numerical digits.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Email</label>
+                            <input type="email" name="email" class="form-control" maxlength="100">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Update Trainer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

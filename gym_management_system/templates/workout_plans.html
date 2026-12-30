@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+
+{% block title %}Workout Plans | Apex Gym Management{% endblock %}
+{% block page_title %}Workout Plans{% endblock %}
+{% block page_subtitle %}Assign personalized training routines to members{% endblock %}
+
+{% block topbar_actions %}
+<button class="btn btn-accent btn-sm" data-bs-toggle="modal" data-bs-target="#addWorkoutModal">
+    <i class="bi bi-plus-lg me-1"></i>Add Workout Plan
+</button>
+{% endblock %}
+
+{% block content %}
+<!-- Search & Filter Bar -->
+<div class="gym-card p-3 mb-4">
+    <form method="GET" action="{{ url_for('workout_plans') }}" class="row g-2 align-items-end">
+        <div class="col-12 col-md-5">
+            <label class="form-label mb-1">Search</label>
+            <input type="text" name="q" value="{{ search_query }}" class="form-control" placeholder="Plan name, member, or description...">
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label mb-1">Trainer</label>
+            <select name="trainer_id" class="form-select">
+                <option value="">All Trainers</option>
+                {% for t in trainer_options %}
+                    <option value="{{ t.TrainerID }}" {% if trainer_filter == t.TrainerID|string %}selected{% endif %}>
+                        {{ t.FirstName }} {{ t.LastName }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-accent flex-grow-1"><i class="bi bi-search me-1"></i>Filter</button>
+            <a href="{{ url_for('workout_plans') }}" class="btn btn-outline-secondary">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Workout Plans Table -->
+<div class="gym-card">
+    <div class="card-header bg-transparent border-bottom border-secondary-subtle px-4 py-3">
+        <span class="fw-semibold">Workout Plans ({{ workouts|length }})</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-dark-custom table-hover">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Plan Name</th>
+                    <th>Member</th>
+                    <th>Trainer</th>
+                    <th>Start Date</th>
+                    <th>End Date</th>
+                    <th>Description</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for w in workouts %}
+                <tr>
+                    <td class="text-secondary">#{{ w.WorkoutPlanID }}</td>
+                    <td class="fw-semibold">{{ w.PlanName }}</td>
+                    <td>{{ w.MemberName }}</td>
+                    <td><span class="badge badge-soft-info">{{ w.TrainerName }}</span></td>
+                    <td>{{ w.StartDate or '-' }}</td>
+                    <td>{{ w.EndDate or '-' }}</td>
+                    <td class="text-secondary">{{ w.Description or '-' }}</td>
+                    <td class="text-end text-nowrap">
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-info me-1"
+                            data-bs-toggle="modal"
+                            data-bs-target="#editWorkoutModal"
+                            data-edit-modal="#editWorkoutModal"
+                            data-action-url="{{ url_for('edit_workout_plan', workout_plan_id=w.WorkoutPlanID) }}"
+                            data-field-member_id="{{ w.MemberID }}"
+                            data-field-trainer_id="{{ w.TrainerID }}"
+                            data-field-plan_name="{{ w.PlanName }}"
+                            data-field-description="{{ w.Description or '' }}"
+                            data-field-start_date="{{ w.StartDate or '' }}"
+                            data-field-end_date="{{ w.EndDate or '' }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-danger"
+                            data-bs-toggle="modal"
+                            data-bs-target="#deleteConfirmModal"
+                            data-delete-url="{{ url_for('delete_workout_plan', workout_plan_id=w.WorkoutPlanID) }}"
+                            data-delete-name="workout plan {{ w.PlanName }}">
+                            <i class="bi bi-trash3"></i>
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center text-secondary py-4">No workout plans found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Workout Modal -->
+<div class="modal fade" id="addWorkoutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('add_workout_plan') }}" class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-activity text-warning me-2"></i>Add Workout Plan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Member *</label>
+                            <select name="member_id" class="form-select" required>
+                                <option value="">Select Member...</option>
+                                {% for m in member_options %}
+                                    <option value="{{ m.MemberID }}">{{ m.FirstName }} {{ m.LastName }} (#{{ m.MemberID }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Trainer *</label>
+                            <select name="trainer_id" class="form-select" required>
+                                <option value="">Select Trainer...</option>
+                                {% for t in trainer_options %}
+                                    <option value="{{ t.TrainerID }}">{{ t.FirstName }} {{ t.LastName }} ({{ t.Specialization or 'General' }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Plan Name *</label>
+                            <input type="text" name="plan_name" class="form-control" maxlength="100" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required placeholder="e.g., Muscle Building">
+                            <div class="invalid-feedback">Plan Name must contain only alphabets.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Start Date</label>
+                            <input type="date" name="start_date" class="form-control" value="{{ today }}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">End Date</label>
+                            <input type="date" name="end_date" class="form-control">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Description</label>
+                            <textarea name="description" class="form-control" rows="2" maxlength="255"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Save Workout Plan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Workout Modal -->
+<div class="modal fade" id="editWorkoutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="" class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-pencil-square text-info me-2"></i>Edit Workout Plan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Member *</label>
+                            <select name="member_id" class="form-select" required>
+                                {% for m in member_options %}
+                                    <option value="{{ m.MemberID }}">{{ m.FirstName }} {{ m.LastName }} (#{{ m.MemberID }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Trainer *</label>
+                            <select name="trainer_id" class="form-select" required>
+                                {% for t in trainer_options %}
+                                    <option value="{{ t.TrainerID }}">{{ t.FirstName }} {{ t.LastName }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Plan Name *</label>
+                            <input type="text" name="plan_name" class="form-control" maxlength="100" pattern="[A-Za-z]+( [A-Za-z]+)*" title="Alphabets only (no numbers or special characters)" required>
+                            <div class="invalid-feedback">Plan Name must contain only alphabets.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Start Date</label>
+                            <input type="date" name="start_date" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">End Date</label>
+                            <input type="date" name="end_date" class="form-control">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Description</label>
+                            <textarea name="description" class="form-control" rows="2" maxlength="255"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Update Workout Plan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

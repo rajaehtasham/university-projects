@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+
+{% block title %}Payments | Apex Gym Management{% endblock %}
+{% block page_title %}Payments{% endblock %}
+{% block page_subtitle %}Track membership fees and payment status{% endblock %}
+
+{% block topbar_actions %}
+<button class="btn btn-accent btn-sm" data-bs-toggle="modal" data-bs-target="#addPaymentModal">
+    <i class="bi bi-plus-lg me-1"></i>Record Payment
+</button>
+{% endblock %}
+
+{% block content %}
+<!-- Search & Filter Bar -->
+<div class="gym-card p-3 mb-4">
+    <form method="GET" action="{{ url_for('payments') }}" class="row g-2 align-items-end">
+        <div class="col-12 col-md-4">
+            <label class="form-label mb-1">Search</label>
+            <input type="text" name="q" value="{{ search_query }}" class="form-control" placeholder="Member name or plan...">
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label mb-1">Method</label>
+            <select name="method" class="form-select">
+                <option value="">All Methods</option>
+                <option value="Cash" {% if method_filter == 'Cash' %}selected{% endif %}>Cash</option>
+                <option value="Card" {% if method_filter == 'Card' %}selected{% endif %}>Card</option>
+                <option value="Online" {% if method_filter == 'Online' %}selected{% endif %}>Online</option>
+                <option value="Bank Transfer" {% if method_filter == 'Bank Transfer' %}selected{% endif %}>Bank Transfer</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label mb-1">Status</label>
+            <select name="status" class="form-select">
+                <option value="">All Statuses</option>
+                <option value="Paid" {% if status_filter == 'Paid' %}selected{% endif %}>Paid</option>
+                <option value="Pending" {% if status_filter == 'Pending' %}selected{% endif %}>Pending</option>
+                <option value="Failed" {% if status_filter == 'Failed' %}selected{% endif %}>Failed</option>
+                <option value="Refunded" {% if status_filter == 'Refunded' %}selected{% endif %}>Refunded</option>
+            </select>
+        </div>
+        <div class="col-12 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-accent flex-grow-1"><i class="bi bi-search me-1"></i>Filter</button>
+            <a href="{{ url_for('payments') }}" class="btn btn-outline-secondary">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Payments Table -->
+<div class="gym-card">
+    <div class="card-header bg-transparent border-bottom border-secondary-subtle px-4 py-3 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Payment Records ({{ payments|length }})</span>
+        <span class="text-secondary small">Filtered Paid Total: <strong class="text-success">Rs. {{ "{:,.2f}".format(paid_total) }}</strong></span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-dark-custom table-hover">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Member</th>
+                    <th>Plan (Membership)</th>
+                    <th>Payment Date</th>
+                    <th>Amount</th>
+                    <th>Method</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in payments %}
+                <tr>
+                    <td class="text-secondary">#{{ p.PaymentID }}</td>
+                    <td class="fw-semibold">{{ p.MemberName }}</td>
+                    <td>{{ p.PlanName }} <small class="text-secondary">(#{{ p.MembershipID }})</small></td>
+                    <td>{{ p.PaymentDate }}</td>
+                    <td class="fw-semibold">Rs. {{ "{:,.2f}".format(p.Amount) }}</td>
+                    <td><span class="badge badge-soft-info">{{ p.PaymentMethod or '-' }}</span></td>
+                    <td>
+                        {% if p.PaymentStatus == 'Paid' %}
+                            <span class="badge badge-soft-success">Paid</span>
+                        {% elif p.PaymentStatus == 'Pending' %}
+                            <span class="badge badge-soft-warning">Pending</span>
+                        {% else %}
+                            <span class="badge badge-soft-danger">{{ p.PaymentStatus }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-info me-1"
+                            data-bs-toggle="modal"
+                            data-bs-target="#editPaymentModal"
+                            data-edit-modal="#editPaymentModal"
+                            data-action-url="{{ url_for('edit_payment', payment_id=p.PaymentID) }}"
+                            data-field-membership_id="{{ p.MembershipID }}"
+                            data-field-payment_date="{{ p.PaymentDate }}"
+                            data-field-amount="{{ p.Amount }}"
+                            data-field-payment_method="{{ p.PaymentMethod or '' }}"
+                            data-field-payment_status="{{ p.PaymentStatus }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-danger"
+                            data-bs-toggle="modal"
+                            data-bs-target="#deleteConfirmModal"
+                            data-delete-url="{{ url_for('delete_payment', payment_id=p.PaymentID) }}"
+                            data-delete-name="payment #{{ p.PaymentID }} ({{ p.MemberName }})">
+                            <i class="bi bi-trash3"></i>
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center text-secondary py-4">No payments found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Payment Modal -->
+<div class="modal fade" id="addPaymentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('add_payment') }}" class="needs-validation" data-payment-add-form novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-credit-card-2-front-fill text-warning me-2"></i>Record Payment</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Membership *</label>
+                        <select name="membership_id" class="form-select" required>
+                            <option value="">Select Membership...</option>
+                            {% for ms in membership_options %}
+                                <option value="{{ ms.MembershipID }}" data-price="{{ ms.Price }}">
+                                    #{{ ms.MembershipID }} - {{ ms.MemberName }} ({{ ms.PlanName }}, Rs. {{ "{:,.0f}".format(ms.Price) }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Payment Date *</label>
+                            <input type="date" name="payment_date" class="form-control" value="{{ today }}" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Amount (Rs.) *</label>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="form-control" required>
+                            <div class="invalid-feedback">Amount / Fee must be a positive number.</div>
+                        </div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label">Payment Method</label>
+                            <select name="payment_method" class="form-select">
+                                <option value="Cash">Cash</option>
+                                <option value="Card">Card</option>
+                                <option value="Online">Online</option>
+                                <option value="Bank Transfer">Bank Transfer</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Payment Status *</label>
+                            <select name="payment_status" class="form-select" required>
+                                <option value="Paid" selected>Paid</option>
+                                <option value="Pending">Pending</option>
+                                <option value="Failed">Failed</option>
+                                <option value="Refunded">Refunded</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Save Payment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Payment Modal -->
+<div class="modal fade" id="editPaymentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="" class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-pencil-square text-info me-2"></i>Edit Payment</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Membership *</label>
+                        <select name="membership_id" class="form-select" required>
+                            {% for ms in membership_options %}
+                                <option value="{{ ms.MembershipID }}">
+                                    #{{ ms.MembershipID }} - {{ ms.MemberName }} ({{ ms.PlanName }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Payment Date *</label>
+                            <input type="date" name="payment_date" class="form-control" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Amount (Rs.) *</label>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="form-control" required>
+                            <div class="invalid-feedback">Amount / Fee must be a positive number.</div>
+                        </div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label">Payment Method</label>
+                            <select name="payment_method" class="form-select">
+                                <option value="">Select...</option>
+                                <option value="Cash">Cash</option>
+                                <option value="Card">Card</option>
+                                <option value="Online">Online</option>
+                                <option value="Bank Transfer">Bank Transfer</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Payment Status *</label>
+                            <select name="payment_status" class="form-select" required>
+                                <option value="Paid">Paid</option>
+                                <option value="Pending">Pending</option>
+                                <option value="Failed">Failed</option>
+                                <option value="Refunded">Refunded</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-accent">Update Payment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

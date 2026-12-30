@@ -138,18 +138,18 @@ public class BenchPressController implements ExerciseController {
         anim.setBoneCharEuler(BoneSlot.CALF_R, 1.30f * lieBlend, 0f, 0f);
         anim.setBoneCharEuler(BoneSlot.FOOT_R, -0.15f * lieBlend, 0f, 0f);
 
-        // Arms reach up above mid/lower chest and lower with natural elbow tuck
+        // Arms reach up above mid/lower chest and lower with natural elbow bend (never locked straight)
         float shoulderSwing = -1.48f + lowerAmount * 0.66f;
         float shoulderAbduct = 0.26f + lowerAmount * 0.54f;
-        float elbowBend = -0.14f - lowerAmount * 1.48f;
+        float elbowBend = 0.16f + lowerAmount * 1.48f;
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, shoulderSwing, 0f, -CharacterAnimationController.ARM_DOWN_Z + shoulderAbduct);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_L, elbowBend, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_L, elbowBend);
         anim.setBoneCharEuler(BoneSlot.HAND_L, -0.05f, 0f, -0.08f);
         anim.setFingerCurl(true, lieBlend);
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, shoulderSwing, 0f, CharacterAnimationController.ARM_DOWN_Z - shoulderAbduct);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_R, elbowBend, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_R, elbowBend);
         anim.setBoneCharEuler(BoneSlot.HAND_R, -0.05f, 0f, 0.08f);
         anim.setFingerCurl(false, lieBlend);
     }

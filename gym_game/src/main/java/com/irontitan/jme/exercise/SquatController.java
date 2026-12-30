@@ -128,15 +128,15 @@ public class SquatController implements ExerciseController {
         // Back-squat bar grip: elbows out & back, forearms bent up, hands gripping bar securely with curled fingers
         float abduct = 0.22f + gripBlend * 0.92f;
         float swing = -0.05f + gripBlend * 0.22f;
-        float elbow = -0.20f - gripBlend * 1.62f;
+        float elbow = 0.22f + gripBlend * 1.62f;
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, swing, 0f, -CharacterAnimationController.ARM_DOWN_Z + abduct);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_L, elbow, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_L, elbow);
         anim.setBoneCharEuler(BoneSlot.HAND_L, -0.18f * gripBlend, 0f, 0f);
         anim.setFingerCurl(true, gripBlend);
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, swing, 0f, CharacterAnimationController.ARM_DOWN_Z - abduct);
-        anim.setBoneCharEuler(BoneSlot.LOWERARM_R, elbow, 0f, 0f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_R, elbow);
         anim.setBoneCharEuler(BoneSlot.HAND_R, -0.18f * gripBlend, 0f, 0f);
         anim.setFingerCurl(false, gripBlend);
     }

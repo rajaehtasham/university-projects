@@ -31,6 +31,7 @@ sourceSets {
         java {
             srcDirs = ['src/main/java', 'src']
             include 'com/irontitan/jme/**'
+            include 'com/irontitan/audio/SoundFX.java'
             include 'com/irontitan/model/CharacterStats.java'
             include 'com/irontitan/model/MuscleGroup.java'
             include 'com/irontitan/model/Exercise.java'

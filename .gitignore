@@ -41,4 +41,4 @@ bin/
 
 # Raw extracted asset pack (runtime assets live in gym_game/src/main/resources/Models/)
 gym_game/bin/
-gym_game/Universal Base Characters[Standard]/
+gym_game/Universal Base Characters\[Standard\]/

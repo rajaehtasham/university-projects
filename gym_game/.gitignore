@@ -1,8 +1,12 @@
 # Compiled class files
 out/
 build/
+bin/
 *.class
 sources.txt
+
+# Raw extracted asset pack (runtime assets live in src/main/resources/Models/)
+Universal Base Characters\[Standard\]/
 
 # Gradle
 .gradle/

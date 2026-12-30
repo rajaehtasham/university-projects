@@ -48,7 +48,7 @@ public class BicepCurlController implements ExerciseController {
     }
 
     @Override
-    public void updatePose(ExerciseState state, float stateProgress, float repCycleProgress,
+    public void updatePose(ExerciseState state, float stateProgress, float repCycleProgress, float tpf,
                            PlayerController player, PlayerModel model, ExerciseProps props) {
         CharacterAnimationController anim = model.getAnimController();
         anim.clearManualTargets();
@@ -115,10 +115,12 @@ public class BicepCurlController implements ExerciseController {
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, upperAngle, 0f, -CharacterAnimationController.ARM_DOWN_Z + 0.10f);
         anim.setBoneCharEuler(BoneSlot.LOWERARM_L, elbowFlex, 0f, 0f);
         anim.setBoneCharEuler(BoneSlot.HAND_L, -0.10f, wristSupination, 0f);
+        anim.setFingerCurl(true, 1.0f);
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, upperAngle, 0f, CharacterAnimationController.ARM_DOWN_Z - 0.10f);
         anim.setBoneCharEuler(BoneSlot.LOWERARM_R, elbowFlex, 0f, 0f);
         anim.setBoneCharEuler(BoneSlot.HAND_R, -0.10f, -wristSupination, 0f);
+        anim.setFingerCurl(false, 1.0f);
     }
 
     private void attachDumbbells(PlayerModel model, ExerciseProps props) {

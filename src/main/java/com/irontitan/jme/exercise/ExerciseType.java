@@ -8,7 +8,8 @@ import com.irontitan.model.MuscleGroup;
 public enum ExerciseType {
     BENCH_PRESS("Barbell Bench Press", MuscleGroup.CHEST, MuscleGroup.ARMS, 5.5, 0.45, 0.22, 14, 2.4f),
     BARBELL_SQUAT("Barbell Back Squat", MuscleGroup.LEGS, MuscleGroup.CORE, 6.5, 0.52, 0.25, 16, 2.6f),
-    DUMBBELL_BICEP_CURL("Dumbbell Bicep Curl", MuscleGroup.ARMS, MuscleGroup.SHOULDERS, 4.0, 0.38, 0.14, 11, 2.0f);
+    DUMBBELL_BICEP_CURL("Dumbbell Bicep Curl", MuscleGroup.ARMS, MuscleGroup.SHOULDERS, 4.0, 0.38, 0.14, 11, 2.0f),
+    BOXING_BAG("Heavy Bag Boxing", MuscleGroup.COMBAT, MuscleGroup.CARDIO, 5.0, 0.45, 0.25, 15, 2.8f);
 
     private final String displayName;
     private final MuscleGroup primaryMuscle;

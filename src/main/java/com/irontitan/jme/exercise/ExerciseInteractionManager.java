@@ -56,7 +56,9 @@ public class ExerciseInteractionManager {
             new StationBinding("SquatRack_1", ExerciseType.BARBELL_SQUAT, GymZoneBuilder.toWorldX(390), GymZoneBuilder.toWorldZ(120), 2.6f),
             new StationBinding("SquatRack_2", ExerciseType.BARBELL_SQUAT, GymZoneBuilder.toWorldX(1060), GymZoneBuilder.toWorldZ(310), 2.6f),
             new StationBinding("DumbbellRack_1", ExerciseType.DUMBBELL_BICEP_CURL, GymZoneBuilder.toWorldX(350), GymZoneBuilder.toWorldZ(330), 2.5f),
-            new StationBinding("DumbbellRack_2", ExerciseType.DUMBBELL_BICEP_CURL, GymZoneBuilder.toWorldX(1440), GymZoneBuilder.toWorldZ(325), 2.5f)
+            new StationBinding("DumbbellRack_2", ExerciseType.DUMBBELL_BICEP_CURL, GymZoneBuilder.toWorldX(1440), GymZoneBuilder.toWorldZ(325), 2.5f),
+            new StationBinding("HeavyBag_1", ExerciseType.BOXING_BAG, GymZoneBuilder.toWorldX(1280), GymZoneBuilder.toWorldZ(610), 2.4f),
+            new StationBinding("HeavyBag_2", ExerciseType.BOXING_BAG, GymZoneBuilder.toWorldX(1420), GymZoneBuilder.toWorldZ(610), 2.4f)
     );
 
     private final Map<ExerciseType, ExerciseController> controllers = new EnumMap<>(ExerciseType.class);
@@ -80,6 +82,7 @@ public class ExerciseInteractionManager {
         controllers.put(ExerciseType.BENCH_PRESS, new BenchPressController());
         controllers.put(ExerciseType.BARBELL_SQUAT, new SquatController());
         controllers.put(ExerciseType.DUMBBELL_BICEP_CURL, new BicepCurlController());
+        controllers.put(ExerciseType.BOXING_BAG, new HeavyBagController());
     }
 
     public boolean isActive() {
@@ -182,12 +185,12 @@ public class ExerciseInteractionManager {
                     pos.z += (dz / dist) * step;
                     player.facePoint(target);
                 }
-                activeController.updatePose(state, 0f, 0f, player, model, props);
+                activeController.updatePose(state, 0f, 0f, tpf, player, model, props);
             }
             case POSITIONING -> {
                 float duration = 0.65f;
                 float p = Math.min(1f, stateTimer / duration);
-                activeController.updatePose(state, p, 0f, player, model, props);
+                activeController.updatePose(state, p, 0f, tpf, player, model, props);
                 if (p >= 1f) {
                     state = ExerciseState.READY;
                     stateTimer = 0f;
@@ -196,7 +199,7 @@ public class ExerciseInteractionManager {
             case READY -> {
                 float duration = 0.35f;
                 float p = Math.min(1f, stateTimer / duration);
-                activeController.updatePose(state, p, 0f, player, model, props);
+                activeController.updatePose(state, p, 0f, tpf, player, model, props);
                 if (p >= 1f) {
                     state = ExerciseState.EXERCISING;
                     stateTimer = 0f;
@@ -220,12 +223,12 @@ public class ExerciseInteractionManager {
                     repProgress -= 1.0f;
                     repCountedThisCycle = false;
                 }
-                activeController.updatePose(state, 0f, repProgress, player, model, props);
+                activeController.updatePose(state, 0f, repProgress, tpf, player, model, props);
             }
             case COMPLETING -> {
                 float duration = 0.35f;
                 float p = Math.min(1f, stateTimer / duration);
-                activeController.updatePose(state, p, 0f, player, model, props);
+                activeController.updatePose(state, p, 0f, tpf, player, model, props);
                 if (p >= 1f) {
                     state = ExerciseState.EXITING;
                     stateTimer = 0f;
@@ -234,7 +237,7 @@ public class ExerciseInteractionManager {
             case EXITING -> {
                 float duration = 0.55f;
                 float p = Math.min(1f, stateTimer / duration);
-                activeController.updatePose(state, p, 0f, player, model, props);
+                activeController.updatePose(state, p, 0f, tpf, player, model, props);
                 if (p >= 1f) {
                     Vector3f exitPt = activeController.getExitPoint();
                     player.getPosition().set(exitPt);

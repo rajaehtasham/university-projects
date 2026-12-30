@@ -43,8 +43,8 @@ public class BenchPressController implements ExerciseController {
                       ExerciseProps props, Node worldRoot) {
         this.stationPos.set(sPos);
         this.approachPoint.set(sPos.x - 0.85f, 0f, sPos.z + 0.35f);
-        // Supine root: back on bench pad (y=0.60), hips near +0.35, shoulders near -0.10, head near -0.40
-        this.lieRootPos.set(sPos.x, 0.60f, sPos.z + 1.30f);
+        // Supine root: back rests cleanly on bench pad (y=0.56), head near rack (-0.36), knees past front edge (+0.82)
+        this.lieRootPos.set(sPos.x, 0.56f, sPos.z + 1.32f);
         this.exitPoint.set(sPos.x - 0.90f, 0f, sPos.z + 0.35f);
 
         this.rackedBar = stationNode != null ? stationNode.getChild("Bar") : null;
@@ -55,7 +55,7 @@ public class BenchPressController implements ExerciseController {
     }
 
     @Override
-    public void updatePose(ExerciseState state, float stateProgress, float repCycleProgress,
+    public void updatePose(ExerciseState state, float stateProgress, float repCycleProgress, float tpf,
                            PlayerController player, PlayerModel model, ExerciseProps props) {
         CharacterAnimationController anim = model.getAnimController();
         anim.clearManualTargets();
@@ -129,24 +129,29 @@ public class BenchPressController implements ExerciseController {
     }
 
     private void applySupineBenchPose(CharacterAnimationController anim, float lowerAmount, float lieBlend) {
-        // Bend hips & knees so feet plant naturally on the gym floor while lying on the bench
-        anim.setBoneCharEuler(BoneSlot.THIGH_L, -1.35f * lieBlend, 0f, 0.10f * lieBlend);
-        anim.setBoneCharEuler(BoneSlot.CALF_L, 1.42f * lieBlend, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.THIGH_R, -1.35f * lieBlend, 0f, -0.10f * lieBlend);
-        anim.setBoneCharEuler(BoneSlot.CALF_R, 1.42f * lieBlend, 0f, 0f);
+        // When supine (pitch = -90 deg), +rx on thigh/calf bends legs DOWNWARD toward the gym floor
+        anim.setBoneCharEuler(BoneSlot.THIGH_L, 0.22f * lieBlend, 0f, 0.12f * lieBlend);
+        anim.setBoneCharEuler(BoneSlot.CALF_L, 1.30f * lieBlend, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.FOOT_L, -0.15f * lieBlend, 0f, 0f);
 
-        // Arms reach straight up (swingX = -PI/2 from lowered arm) and lower toward chest
-        float shoulderSwing = -1.52f + lowerAmount * 0.62f;
-        float shoulderAbduct = 0.28f + lowerAmount * 0.58f;
-        float elbowBend = -0.16f - lowerAmount * 1.42f;
+        anim.setBoneCharEuler(BoneSlot.THIGH_R, 0.22f * lieBlend, 0f, -0.12f * lieBlend);
+        anim.setBoneCharEuler(BoneSlot.CALF_R, 1.30f * lieBlend, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.FOOT_R, -0.15f * lieBlend, 0f, 0f);
+
+        // Arms reach up above mid/lower chest and lower with natural elbow tuck
+        float shoulderSwing = -1.48f + lowerAmount * 0.66f;
+        float shoulderAbduct = 0.26f + lowerAmount * 0.54f;
+        float elbowBend = -0.14f - lowerAmount * 1.48f;
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, shoulderSwing, 0f, -CharacterAnimationController.ARM_DOWN_Z + shoulderAbduct);
         anim.setBoneCharEuler(BoneSlot.LOWERARM_L, elbowBend, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.HAND_L, -0.15f, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.HAND_L, -0.05f, 0f, -0.08f);
+        anim.setFingerCurl(true, lieBlend);
 
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, shoulderSwing, 0f, CharacterAnimationController.ARM_DOWN_Z - shoulderAbduct);
         anim.setBoneCharEuler(BoneSlot.LOWERARM_R, elbowBend, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.HAND_R, -0.15f, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.HAND_R, -0.05f, 0f, 0.08f);
+        anim.setFingerCurl(false, lieBlend);
     }
 
     private void unrackBarbell(ExerciseProps props) {
@@ -164,10 +169,14 @@ public class BenchPressController implements ExerciseController {
     }
 
     private void attachBarbellToHands(PlayerModel model, ExerciseProps props) {
-        if (!model.getJointWorldPosition("hand_l", handL) || !model.getJointWorldPosition("hand_r", handR)) {
+        // Prefer palm center (middle_01) so bar sits across palms inside curled fingers, not at wrist
+        boolean okL = model.getJointWorldPosition("middle_01_l", handL) || model.getJointWorldPosition("hand_l", handL);
+        boolean okR = model.getJointWorldPosition("middle_01_r", handR) || model.getJointWorldPosition("hand_r", handR);
+        if (!okL || !okR) {
             return;
         }
         barCenter.set(handL).addLocal(handR).multLocal(0.5f);
+        barCenter.y += 0.015f;
         barAxis.set(handR).subtractLocal(handL);
         if (barAxis.lengthSquared() > 1e-4f) {
             barAxis.normalizeLocal();

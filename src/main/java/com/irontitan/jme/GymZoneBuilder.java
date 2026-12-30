@@ -420,17 +420,21 @@ public class GymZoneBuilder {
         Node node = new Node(name);
         node.setLocalTranslation(x, 0f, z);
 
-        // Stand frame + hanging heavy bag
+        // Stand frame + hanging heavy bag inside top-chain pivot node for swing physics
         addBox(node, "Base", 0.90f, 0.06f, 0.90f, 0f, 0.03f, -0.25f, darkSteelMat);
         addBox(node, "Upright", 0.09f, 2.25f, 0.09f, 0f, 1.125f, -0.55f, darkSteelMat);
         addBox(node, "Arm", 0.09f, 0.09f, 0.65f, 0f, 2.22f, -0.25f, darkSteelMat);
 
-        Cylinder bag = new Cylinder(8, 8, 0.22f, 1.15f, true);
+        Node bagPivot = new Node("BagPivot");
+        bagPivot.setLocalTranslation(0f, 2.18f, 0.05f);
+
+        Cylinder bag = new Cylinder(10, 10, 0.22f, 1.15f, true);
         Geometry bagGeo = new Geometry(name + "_Bag", bag);
         bagGeo.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_X));
-        bagGeo.setLocalTranslation(0f, 1.45f, 0.05f);
+        bagGeo.setLocalTranslation(0f, -0.73f, 0f);
         bagGeo.setMaterial(leatherMat);
-        node.attachChild(bagGeo);
+        bagPivot.attachChild(bagGeo);
+        node.attachChild(bagPivot);
 
         return node;
     }

@@ -15,7 +15,7 @@ public interface ExerciseController {
     void begin(Node stationNode, Vector3f stationPos, PlayerController player, PlayerModel model,
                ExerciseProps props, Node worldRoot);
 
-    void updatePose(ExerciseState state, float stateProgress, float repCycleProgress,
+    void updatePose(ExerciseState state, float stateProgress, float repCycleProgress, float tpf,
                     PlayerController player, PlayerModel model, ExerciseProps props);
 
     void cleanup(Node stationNode, ExerciseProps props, PlayerModel model);

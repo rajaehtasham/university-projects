@@ -15,6 +15,9 @@ import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.font.FontRenderContext;
+import java.awt.font.GlyphVector;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -273,27 +276,31 @@ public final class GymTextureGenerator {
     }
 
     public static Texture2D createPosterHeaderTexture(String personality, String quote, Color accent) {
-        int w = 1536;
-        int h = 384;
+        int w = 2048;
+        int h = 512;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
 
-        g.setPaint(new GradientPaint(0, 0, new Color(18, 20, 24), w, h, new Color(34, 28, 28)));
+        g.setPaint(new GradientPaint(0, 0, new Color(14, 16, 20), w, h, new Color(28, 24, 26)));
         g.fillRect(0, 0, w, h);
 
         g.setColor(accent);
-        g.setStroke(new BasicStroke(14f));
-        g.drawRect(12, 12, w - 24, h - 24);
+        g.setStroke(new BasicStroke(18f));
+        g.drawRect(14, 14, w - 28, h - 28);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 56));
-        drawCenteredText(g, personality.toUpperCase(), w, 112, accent.brighter(), Color.BLACK);
+        Font nameFont = new Font("SansSerif", Font.BOLD, 96);
+        drawOutlinedCenteredText(g, nameFont, personality.toUpperCase(), w, 154,
+                accent.brighter(), Color.BLACK, 8f);
 
-        int quoteSize = quote.length() > 22 ? 96 : 124;
-        g.setFont(new Font("Impact", Font.BOLD, quoteSize));
-        drawCenteredText(g, quote.toUpperCase(), w, 292, new Color(255, 226, 112), Color.BLACK);
+        int quoteSize = quote.length() > 20 ? 132 : 168;
+        Font quoteFont = new Font("Impact", Font.BOLD, quoteSize);
+        drawOutlinedCenteredText(g, quoteFont, quote.toUpperCase(), w, 402,
+                new Color(255, 232, 122), Color.BLACK, 12f);
 
         g.dispose();
-        return toClampTexture(img);
+        Texture2D tex = toClampTexture(img);
+        tex.setAnisotropicFilter(16);
+        return tex;
     }
 
     public static BufferedImage loadPosterBufferedImage(String resourcePath) {
@@ -307,7 +314,9 @@ public final class GymTextureGenerator {
     }
 
     public static Texture2D toPosterTexture(BufferedImage img) {
-        return toClampTexture(img);
+        Texture2D tex = toClampTexture(img);
+        tex.setAnisotropicFilter(16);
+        return tex;
     }
 
     private static String[] splitTwoLines(String text, int maxFirstLine) {
@@ -345,6 +354,22 @@ public final class GymTextureGenerator {
         g.drawString(text, x + 5, y + 5);
         g.setColor(fg);
         g.drawString(text, x, y);
+    }
+
+    private static void drawOutlinedCenteredText(Graphics2D g, Font font, String text, int width, int y,
+                                                 Color fill, Color outline, float outlineWidth) {
+        g.setFont(font);
+        FontMetrics fm = g.getFontMetrics();
+        int x = (width - fm.stringWidth(text)) / 2;
+        FontRenderContext frc = g.getFontRenderContext();
+        GlyphVector gv = font.createGlyphVector(frc, text);
+        Shape shape = gv.getOutline(x, y);
+
+        g.setColor(outline);
+        g.setStroke(new BasicStroke(outlineWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(shape);
+        g.setColor(fill);
+        g.fill(shape);
     }
 
     private static Texture2D toRepeatedTexture(BufferedImage img, ColorSpace colorSpace) {

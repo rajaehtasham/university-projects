@@ -27,6 +27,13 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.AppSettings;
+import com.jme3.texture.Image;
+import com.jme3.util.BufferUtils;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.ByteBuffer;
 
 /**
  * Step 3B: jMonkeyEngine 3D gym with PBR materials, zone lighting, shadows,
@@ -63,8 +70,16 @@ public class IronTitan3DApp extends SimpleApplication {
 
     private boolean moveFwd, moveBack, moveLeft, moveRight, sprintHeld;
     private boolean cursorCaptured = true;
+    private static boolean verifyScreenshotsMode = false;
+    private int screenshotStep = 0;
+    private int screenshotWarmupFrames = 0;
 
     public static void main(String[] args) {
+        for (String arg : args) {
+            if ("--verify-screenshots".equals(arg)) {
+                verifyScreenshotsMode = true;
+            }
+        }
         IronTitan3DApp app = new IronTitan3DApp();
         AppSettings settings = new AppSettings(true);
         settings.setTitle("Iron Titan Gym 3D");
@@ -134,7 +149,9 @@ public class IronTitan3DApp extends SimpleApplication {
             if (repMsg != null) {
                 setStatus(repMsg);
             }
-            cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
+            if (!verifyScreenshotsMode) {
+                cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
+            }
         }
 
         if (promptText != null) {
@@ -149,6 +166,10 @@ public class IronTitan3DApp extends SimpleApplication {
 
         playerModel.updateVisual(playerController, cameraController.isFirstPerson(), exercising || inCinematic, dt);
         npcManager.update(dt, collisionWorld, playerController.getPosition());
+
+        if (verifyScreenshotsMode) {
+            handleVerifyScreenshots();
+        }
 
         if (statusClearTimer > 0f) {
             statusClearTimer -= dt;
@@ -428,6 +449,62 @@ public class IronTitan3DApp extends SimpleApplication {
         gymNode.attachChild(walkwayGeo);
 
         rootNode.attachChild(gymNode);
+    }
+
+    private void handleVerifyScreenshots() {
+        screenshotWarmupFrames++;
+        if (screenshotWarmupFrames < 6) {
+            return;
+        }
+        if (screenshotStep == 0) {
+            cam.setLocation(new Vector3f(-6.2f, 1.8f, -6.2f));
+            cam.lookAt(new Vector3f(-6.2f, 1.85f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+            screenshotStep = 1;
+            screenshotWarmupFrames = 0;
+        } else if (screenshotStep == 1) {
+            saveCurrentFrame("build/screenshots/poster_north_close.png");
+            cam.setLocation(new Vector3f(0f, 3.2f, 8.5f));
+            cam.lookAt(new Vector3f(0f, 1.8f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+            screenshotStep = 2;
+            screenshotWarmupFrames = 0;
+        } else if (screenshotStep == 2) {
+            saveCurrentFrame("build/screenshots/poster_north_far.png");
+            cam.setLocation(new Vector3f(-8.0f, 2.2f, 2.0f));
+            cam.lookAt(new Vector3f(-GYM_WIDTH * 0.5f, 1.8f, 1.5f), Vector3f.UNIT_Y);
+            screenshotStep = 3;
+            screenshotWarmupFrames = 0;
+        } else if (screenshotStep == 3) {
+            saveCurrentFrame("build/screenshots/poster_west_angled.png");
+            stop();
+        }
+    }
+
+    private void saveCurrentFrame(String outPath) {
+        try {
+            int w = settings.getWidth();
+            int h = settings.getHeight();
+            ByteBuffer buf = BufferUtils.createByteBuffer(w * h * 4);
+            renderer.readFrameBufferWithFormat(null, buf, Image.Format.RGBA8);
+            buf.rewind();
+            BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            for (int y = h - 1; y >= 0; y--) {
+                for (int x = 0; x < w; x++) {
+                    int r = buf.get() & 0xFF;
+                    int g = buf.get() & 0xFF;
+                    int b = buf.get() & 0xFF;
+                    int a = buf.get() & 0xFF;
+                    img.setRGB(x, y, (a << 24) | (r << 16) | (g << 8) | b);
+                }
+            }
+            File out = new File(outPath);
+            if (out.getParentFile() != null) {
+                out.getParentFile().mkdirs();
+            }
+            ImageIO.write(img, "png", out);
+            System.out.println("INFO: Saved screenshot " + outPath);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     @Override

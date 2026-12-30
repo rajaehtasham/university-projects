@@ -131,7 +131,10 @@ public class CharacterModelFactory {
             if (hair != null) {
                 applyMaterialAll(hair, hairMat);
                 hair.setLocalTransform(invHeadRest);
-                hair.move(femaleOffset);
+                float hairOffsetY = computeHairOffsetY(appearance.getBodyType(), appearance.getHairStyle());
+                if (hairOffsetY != 0f) {
+                    hair.move(0f, hairOffsetY, 0f);
+                }
                 hair.setShadowMode(ShadowMode.Off);
                 headAttach.attachChild(hair);
             }
@@ -147,6 +150,19 @@ public class CharacterModelFactory {
                 headAttach.attachChild(beard);
             }
         }
+    }
+
+    private static float computeHairOffsetY(BodyType bodyType, HairStyle hairStyle) {
+        boolean femaleAuthored = (hairStyle == HairStyle.BUNS
+                || hairStyle == HairStyle.BUZZED_FEMALE
+                || hairStyle == HairStyle.LONG);
+        if (bodyType == BodyType.FEMALE && !femaleAuthored) {
+            return -0.04f;
+        }
+        if (bodyType == BodyType.MALE && femaleAuthored) {
+            return 0.045f;
+        }
+        return 0f;
     }
 
     private void attachAccessories(SkinningControl skinning, CharacterAppearance appearance) {

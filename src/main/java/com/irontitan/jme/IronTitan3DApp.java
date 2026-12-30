@@ -6,6 +6,8 @@ import com.irontitan.jme.character.CharacterAssetManager;
 import com.irontitan.jme.character.CharacterModelFactory;
 import com.irontitan.jme.character.NpcManager;
 import com.irontitan.jme.character.NpcManager.NpcAgent;
+import com.irontitan.jme.exercise.ExerciseInteractionManager;
+import com.irontitan.model.CharacterStats;
 import com.jme3.app.SimpleApplication;
 import com.jme3.font.BitmapText;
 import com.jme3.input.KeyInput;
@@ -36,6 +38,7 @@ public class IronTitan3DApp extends SimpleApplication {
 
     private BitmapText fpsText;
     private BitmapText statusText;
+    private BitmapText promptText;
     private boolean fpsVisible = true;
     private float fpsTimer = 0f;
     private int frameCount = 0;
@@ -46,6 +49,8 @@ public class IronTitan3DApp extends SimpleApplication {
 
     private GymCollisionWorld collisionWorld;
     private GymEquipmentRegistry equipmentRegistry;
+    private CharacterStats playerStats;
+    private ExerciseInteractionManager exerciseManager;
     private PlayerController playerController;
     private CharacterAssetManager characterAssetManager;
     private PlayerModel playerModel;
@@ -83,11 +88,13 @@ public class IronTitan3DApp extends SimpleApplication {
 
         collisionWorld = new GymCollisionWorld();
         equipmentRegistry = new GymEquipmentRegistry();
+        playerStats = new CharacterStats(10.0);
         playerController = new PlayerController();
         characterAssetManager = new CharacterAssetManager(assetManager);
         CharacterModelFactory characterFactory = new CharacterModelFactory(characterAssetManager);
         playerModel = new PlayerModel(characterFactory);
         rootNode.attachChild(playerModel.getNode());
+        exerciseManager = new ExerciseInteractionManager(assetManager, rootNode, playerStats);
         npcManager = new NpcManager(characterFactory);
         rootNode.attachChild(npcManager.getNpcRoot());
         cameraController = new ThirdPersonCameraController();
@@ -102,15 +109,27 @@ public class IronTitan3DApp extends SimpleApplication {
     public void simpleUpdate(float tpf) {
         float dt = Math.min(tpf, 0.05f);
 
-        playerController.update(
-                dt,
-                moveFwd, moveBack, moveLeft, moveRight,
-                sprintHeld,
-                cameraController.isFirstPerson(),
-                cameraController.getYaw(),
-                collisionWorld
-        );
-        playerModel.updateVisual(playerController, cameraController.isFirstPerson(), dt);
+        boolean exercising = exerciseManager.isActive();
+        if (!exercising) {
+            playerController.update(
+                    dt,
+                    moveFwd, moveBack, moveLeft, moveRight,
+                    sprintHeld,
+                    cameraController.isFirstPerson(),
+                    cameraController.getYaw(),
+                    collisionWorld
+            );
+        }
+
+        String repMsg = exerciseManager.update(dt, playerController, playerModel);
+        if (repMsg != null) {
+            setStatus(repMsg);
+        }
+        if (promptText != null) {
+            promptText.setText(exerciseManager.getPromptHint(playerController.getPosition()));
+        }
+
+        playerModel.updateVisual(playerController, cameraController.isFirstPerson(), exercising, dt);
         npcManager.update(dt, collisionWorld, playerController.getPosition());
         cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
 
@@ -164,10 +183,17 @@ public class IronTitan3DApp extends SimpleApplication {
         statusText = new BitmapText(guiFont);
         statusText.setSize(guiFont.getCharSet().getRenderedSize());
         statusText.setColor(ColorRGBA.Yellow);
-        statusText.setText("TPP Mode | WASD Move | Shift/Space Sprint/Dash | V Switch View | Esc Cursor");
+        statusText.setText("TPP Mode | WASD Move | Shift/Space Sprint/Dash | V Switch View | E Exercise | Esc Cursor");
         statusText.setLocalTranslation(12f, 28f, 0f);
         guiNode.attachChild(statusText);
         statusClearTimer = 5.0f;
+
+        promptText = new BitmapText(guiFont);
+        promptText.setSize(guiFont.getCharSet().getRenderedSize());
+        promptText.setColor(ColorRGBA.Cyan);
+        promptText.setText("");
+        promptText.setLocalTranslation(12f, 54f, 0f);
+        guiNode.attachChild(promptText);
     }
 
     private void setStatus(String msg) {
@@ -226,7 +252,7 @@ public class IronTitan3DApp extends SimpleApplication {
                 case "MoveRight" -> moveRight = isPressed;
                 case "Sprint" -> sprintHeld = isPressed;
                 case "Dash" -> {
-                    if (isPressed) {
+                    if (isPressed && !exerciseManager.isActive()) {
                         playerController.triggerDash(moveFwd, moveBack, moveLeft, moveRight, cameraController.getYaw());
                     }
                 }
@@ -260,24 +286,29 @@ public class IronTitan3DApp extends SimpleApplication {
                 }
                 case "UseEquipment" -> {
                     if (isPressed) {
-                        EquipmentStation station = equipmentRegistry.findNearest(playerController.getPosition());
-                        if (station != null) {
-                            playerController.facePoint(station.getPosition());
-                            playerModel.triggerAction(station.getExerciseAnim(), 2.6f);
-                            setStatus("[E] " + station.getName() + " — " + station.getExerciseAnim().name().replace('_', ' '));
+                        String msg = exerciseManager.handleInteract(playerController, playerModel);
+                        if (msg != null) {
+                            setStatus(msg);
                         } else {
-                            setStatus("[E] Move closer to gym equipment to exercise.");
+                            EquipmentStation station = equipmentRegistry.findNearest(playerController.getPosition());
+                            if (station != null) {
+                                playerController.facePoint(station.getPosition());
+                                playerModel.triggerAction(station.getExerciseAnim(), 2.6f);
+                                setStatus("[E] " + station.getName() + " — " + station.getExerciseAnim().name().replace('_', ' '));
+                            } else {
+                                setStatus("[E] Move closer to gym equipment to exercise.");
+                            }
                         }
                     }
                 }
                 case "Flex" -> {
-                    if (isPressed) {
+                    if (isPressed && !exerciseManager.isActive()) {
                         playerModel.triggerAction(AnimState.FLEXING, 1.5f);
                         setStatus("[B] Flexing!");
                     }
                 }
                 case "Talk" -> {
-                    if (isPressed) {
+                    if (isPressed && !exerciseManager.isActive()) {
                         NpcAgent npc = npcManager.findNearestNpc(playerController.getPosition(), 3.2f);
                         if (npc != null) {
                             setStatus(npc.getDefinition().getDisplayName() + ": \"" + npc.getDefinition().getDialogueLine() + "\"");
@@ -287,25 +318,25 @@ public class IronTitan3DApp extends SimpleApplication {
                     }
                 }
                 case "FightLight" -> {
-                    if (isPressed) {
+                    if (isPressed && !exerciseManager.isActive()) {
                         playerModel.triggerAction(AnimState.PUNCHING, 0.55f);
                         setStatus("[J] Light Punch!");
                     }
                 }
                 case "FightHeavy" -> {
-                    if (isPressed) {
+                    if (isPressed && !exerciseManager.isActive()) {
                         playerModel.triggerAction(AnimState.KICKING, 0.65f);
                         setStatus("[K] Heavy Kick!");
                     }
                 }
                 case "FightBlock" -> {
-                    if (isPressed) {
+                    if (isPressed && !exerciseManager.isActive()) {
                         playerModel.triggerAction(AnimState.BLOCKING, 0.8f);
                         setStatus("[L] Guard Block!");
                     }
                 }
                 case "FightSpecial" -> {
-                    if (isPressed) {
+                    if (isPressed && !exerciseManager.isActive()) {
                         playerModel.triggerAction(AnimState.SHOULDER_PRESS, 1.0f);
                         setStatus("[U] Special Move!");
                     }

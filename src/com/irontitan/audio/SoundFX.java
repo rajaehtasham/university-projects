@@ -65,6 +65,33 @@ public final class SoundFX {
         playTone(140, 42, 140, 0.34);
     }
 
+    /**
+     * Crisp, funny cartoon-style slap impact sound (sharp crack + quick bass thump).
+     */
+    public static void playSlap() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            try {
+                AudioFormat format = new AudioFormat(SAMPLE_RATE, 8, 1, true, false);
+                int durationMs = 115;
+                int numSamples = (int) ((durationMs / 1000.0) * SAMPLE_RATE);
+                byte[] buf = new byte[numSamples];
+                java.util.Random rng = new java.util.Random(77);
+                for (int i = 0; i < numSamples; i++) {
+                    double t = (double) i / numSamples;
+                    double crackEnv = Math.pow(1.0 - t, 4.5);
+                    double thumpEnv = Math.sin(Math.min(1.0, t * 2.5) * Math.PI) * (1.0 - t);
+                    double noise = (rng.nextDouble() * 2.0 - 1.0) * crackEnv * 0.85;
+                    double thump = Math.sin(2.0 * Math.PI * (220.0 - 140.0 * t) * (i / SAMPLE_RATE)) * thumpEnv * 0.65;
+                    double val = (noise + thump) * 0.36;
+                    buf[i] = (byte) Math.max(-127, Math.min(127, val * 127.0));
+                }
+                writeBuffer(format, buf);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     public static void playBlock() {
         playTone(320, 220, 65, 0.16);
     }

@@ -1,19 +1,21 @@
 package com.irontitan.jme.character;
 
 import com.irontitan.jme.character.CharacterAppearance.Accessory;
+import com.irontitan.jme.character.CharacterAppearance.BodyType;
 import com.irontitan.jme.character.CharacterAppearance.HairStyle;
 import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Transform;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitor;
 import com.jme3.scene.Spatial;
-import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
 
 /**
@@ -120,12 +122,16 @@ public class CharacterModelFactory {
         }
         Node headAttach = skinning.getAttachmentsNode("Head");
         Transform invHeadRest = headJoint.getModelTransform().invert();
+        Vector3f femaleOffset = (appearance.getBodyType() == BodyType.FEMALE)
+                ? new Vector3f(0f, -0.04f, 0f)
+                : Vector3f.ZERO;
 
         if (appearance.getHairStyle() != null && appearance.getHairStyle() != HairStyle.NONE) {
             Spatial hair = assets.cloneHairModel(appearance.getHairStyle());
             if (hair != null) {
                 applyMaterialAll(hair, hairMat);
                 hair.setLocalTransform(invHeadRest);
+                hair.move(femaleOffset);
                 hair.setShadowMode(ShadowMode.Off);
                 headAttach.attachChild(hair);
             }
@@ -136,6 +142,7 @@ public class CharacterModelFactory {
             if (beard != null) {
                 applyMaterialAll(beard, hairMat);
                 beard.setLocalTransform(invHeadRest);
+                beard.move(femaleOffset);
                 beard.setShadowMode(ShadowMode.Off);
                 headAttach.attachChild(beard);
             }
@@ -153,7 +160,8 @@ public class CharacterModelFactory {
                 Node pelvis = skinning.getAttachmentsNode("pelvis");
                 if (pelvis != null) {
                     Material beltMat = assets.getAccessoryMaterial("belt", new ColorRGBA(0.14f, 0.10f, 0.08f, 1f), 0.1f, 0.45f);
-                    Geometry belt = new Geometry("LiftingBelt", new Box(0.17f, 0.07f, 0.13f));
+                    Geometry belt = new Geometry("LiftingBelt", new Cylinder(12, 12, 0.155f, 0.11f, true));
+                    belt.setLocalTranslation(0f, 0.02f, 0f);
                     belt.setMaterial(beltMat);
                     belt.setShadowMode(ShadowMode.Off);
                     pelvis.attachChild(belt);
@@ -161,42 +169,12 @@ public class CharacterModelFactory {
             }
             case BOXING_GLOVES -> {
                 Material gloveMat = assets.getAccessoryMaterial("glove", new ColorRGBA(0.75f, 0.12f, 0.12f, 1f), 0.05f, 0.35f);
-                attachToJoint(skinning, "hand_l", "GloveL", new Sphere(8, 8, 0.085f), gloveMat);
-                attachToJoint(skinning, "hand_r", "GloveR", new Sphere(8, 8, 0.085f), gloveMat);
+                attachToJoint(skinning, "hand_l", "GloveL", new Sphere(8, 8, 0.08f), gloveMat);
+                attachToJoint(skinning, "hand_r", "GloveR", new Sphere(8, 8, 0.08f), gloveMat);
             }
-            case WRIST_WRAPS -> {
-                Material wrapMat = assets.getAccessoryMaterial("wrap", new ColorRGBA(0.88f, 0.25f, 0.15f, 1f), 0.0f, 0.70f);
-                attachToJoint(skinning, "hand_l", "WrapL", new Box(0.05f, 0.045f, 0.05f), wrapMat);
-                attachToJoint(skinning, "hand_r", "WrapR", new Box(0.05f, 0.045f, 0.05f), wrapMat);
+            default -> {
+                // Keep hands and faces completely free of blocky primitive meshes
             }
-            case HEADBAND -> {
-                Node head = skinning.getAttachmentsNode("Head");
-                if (head != null) {
-                    Material bandMat = assets.getAccessoryMaterial("headband", new ColorRGBA(0.16f, 0.72f, 0.68f, 1f), 0.0f, 0.75f);
-                    Geometry band = new Geometry("Headband", new Box(0.095f, 0.025f, 0.105f));
-                    band.setLocalTranslation(0f, 0.10f, 0.01f);
-                    band.setMaterial(bandMat);
-                    band.setShadowMode(ShadowMode.Off);
-                    head.attachChild(band);
-                }
-            }
-            case GYM_CAP -> {
-                Node head = skinning.getAttachmentsNode("Head");
-                if (head != null) {
-                    Material capMat = assets.getAccessoryMaterial("cap", new ColorRGBA(0.14f, 0.18f, 0.26f, 1f), 0.0f, 0.65f);
-                    Geometry crown = new Geometry("CapCrown", new Box(0.095f, 0.045f, 0.105f));
-                    crown.setLocalTranslation(0f, 0.135f, 0.0f);
-                    crown.setMaterial(capMat);
-                    crown.setShadowMode(ShadowMode.Off);
-                    Geometry visor = new Geometry("CapVisor", new Box(0.09f, 0.012f, 0.075f));
-                    visor.setLocalTranslation(0f, 0.105f, 0.11f);
-                    visor.setMaterial(capMat);
-                    visor.setShadowMode(ShadowMode.Off);
-                    head.attachChild(crown);
-                    head.attachChild(visor);
-                }
-            }
-            default -> {}
         }
     }
 

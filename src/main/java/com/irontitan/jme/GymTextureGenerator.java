@@ -168,6 +168,25 @@ public final class GymTextureGenerator {
         return toClampTexture(img);
     }
 
+    public static Texture2D createLightWeightBabyBannerTexture() {
+        int w = 768;
+        int h = 144;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = prepareGraphics(img);
+
+        g.setPaint(new GradientPaint(0, 0, new Color(18, 18, 22), w, h, new Color(42, 20, 14)));
+        g.fillRect(0, 0, w, h);
+
+        g.setColor(new Color(245, 170, 42));
+        g.setStroke(new BasicStroke(6f));
+        g.drawRect(6, 6, w - 12, h - 12);
+
+        g.setFont(new Font("Impact", Font.BOLD, 68));
+        drawCenteredText(g, "LIGHT WEIGHT BABY!", w, 98, new Color(255, 222, 95), new Color(0, 0, 0, 220));
+        g.dispose();
+        return toClampTexture(img);
+    }
+
     public static Texture2D createPosterTexture(String title, String subtitle, Color top, Color bottom) {
         int w = 256;
         int h = 384;

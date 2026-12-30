@@ -9,6 +9,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Transform;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitor;
 import com.jme3.scene.Spatial;
@@ -58,10 +59,15 @@ public class CharacterModelFactory {
         Spatial bodySpatial = assets.cloneBaseBody(appearance.getBodyType());
         bodySpatial.setLocalScale(appearance.getHeightScale());
 
+        Mesh bodyMesh = findMainBodyMesh(bodySpatial);
         Material bodyMat = assets.getBodyMaterial(
+                bodyMesh,
                 appearance.getBodyType(),
                 appearance.getSkinTone(),
-                appearance.getOutfitTint()
+                appearance.getOutfitStyle(),
+                appearance.getTopColor(),
+                appearance.getBottomColor(),
+                appearance.getShoeColor()
         );
         Material hairMat = assets.getHairMaterial(appearance.getHairStyle(), appearance.getHairColor());
         Material eyeMat = assets.getEyeMaterial();
@@ -211,6 +217,19 @@ public class CharacterModelFactory {
                 geo.setMaterial(mat);
             }
         });
+    }
+
+    private Mesh findMainBodyMesh(Spatial spatial) {
+        final Mesh[] result = new Mesh[1];
+        spatial.depthFirstTraversal(s -> {
+            if (s instanceof Geometry geo && result[0] == null) {
+                String geoName = geo.getName() != null ? geo.getName() : "";
+                if (!geoName.contains("Eye") && !geoName.equals("Face") && !geoName.equals("Face.001")) {
+                    result[0] = geo.getMesh();
+                }
+            }
+        });
+        return result[0];
     }
 
     private SkinningControl findSkinningControl(Spatial spatial) {

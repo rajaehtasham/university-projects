@@ -13,6 +13,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Quad;
+import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 
 import java.awt.Color;
@@ -153,18 +154,27 @@ public class GymZoneBuilder {
         addTwoToneWall(wallsNode, "EastWall", wallThick, IronTitan3DApp.GYM_DEPTH,
                 halfW + wallThick * 0.5f, 0f, lowerH, stripeH, upperH, lowerMat, stripeMat, upperMat, topTrimMat);
 
-        // Main North wall: Big "IRON TITAN GYM" logo + 2 large quote murals
+        // Main North wall: Big "IRON TITAN GYM" logo + Ronnie Coleman framed poster + quote murals
         addWallQuad(wallsNode, assetManager, "LogoMural",
                 GymTextureGenerator.createLogoMuralTexture(),
-                8.4f, 2.0f, 0f, 2.05f, -halfD + 0.03f, 0f);
+                7.2f, 1.75f, 1.2f, 2.05f, -halfD + 0.03f, 0f);
+
+        // Framed Ronnie Coleman poster (495x619 -> 4:5 aspect) with "LIGHT WEIGHT BABY!" header above
+        addFramedPosterWithHeader(
+                wallsNode, assetManager, "RonnieColemanPoster",
+                "Textures/Posters/ronnie_coleman.jpg",
+                GymTextureGenerator.createLightWeightBabyBannerTexture(),
+                1.60f, 2.00f,
+                -5.4f, 1.48f, -halfD + 0.04f, 0f
+        );
 
         addWallQuad(wallsNode, assetManager, "Quote_NoPainNoGain",
                 GymTextureGenerator.createQuoteMuralTexture("NO PAIN, NO GAIN", new Color(34, 24, 28), new Color(130, 38, 22)),
-                6.2f, 1.8f, -10.5f, 2.05f, -halfD + 0.03f, 0f);
+                5.6f, 1.65f, -12.6f, 2.05f, -halfD + 0.03f, 0f);
 
         addWallQuad(wallsNode, assetManager, "Quote_TrainInsane",
                 GymTextureGenerator.createQuoteMuralTexture("TRAIN INSANE OR REMAIN THE SAME", new Color(24, 34, 52), new Color(46, 78, 128)),
-                6.6f, 1.8f, 10.5f, 2.05f, -halfD + 0.03f, 0f);
+                6.4f, 1.75f, 11.2f, 2.05f, -halfD + 0.03f, 0f);
 
         // West wall: 2 quote murals
         addWallQuad(wallsNode, assetManager, "Quote_Discipline",
@@ -207,6 +217,45 @@ public class GymZoneBuilder {
         addBox(parent, name + "_Stripe", width + 0.02f, stripeH, depth + 0.02f, x, lowerH + stripeH * 0.5f, z, stripeMat);
         addBox(parent, name + "_Upper", width, upperH, depth, x, lowerH + stripeH + upperH * 0.5f, z, upperMat);
         addBox(parent, name + "_TopTrim", width + 0.04f, 0.10f, depth + 0.04f, x, lowerH + stripeH + upperH + 0.05f, z, topTrimMat);
+    }
+
+    private void addFramedPosterWithHeader(Node parent, AssetManager assetManager, String name,
+                                           String posterImagePath, Texture2D headerTex,
+                                           float posterW, float posterH,
+                                           float x, float y, float z, float rotY) {
+        Node holder = new Node(name + "_Group");
+        holder.setLocalTranslation(x, y, z);
+        holder.setLocalRotation(new Quaternion().fromAngleAxis(rotY, Vector3f.UNIT_Y));
+
+        // Dark metallic frame behind poster
+        addBox(holder, name + "_Frame", posterW + 0.14f, posterH + 0.14f, 0.04f, 0f, 0f, 0f, darkSteelMat);
+
+        // Actual poster image (preserved aspect ratio, lit slightly for natural wall look)
+        Texture posterTex;
+        try {
+            posterTex = assetManager.loadTexture(posterImagePath);
+        } catch (Exception e) {
+            posterTex = GymTextureGenerator.createPosterTexture("POSTER PLACEHOLDER", posterImagePath,
+                    new Color(28, 30, 36), new Color(56, 28, 24));
+        }
+        Geometry posterGeo = new Geometry(name + "_Image", new Quad(posterW, posterH));
+        posterGeo.setLocalTranslation(-posterW * 0.5f, -posterH * 0.5f, 0.025f);
+        Material posterMat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        posterMat.setTexture("ColorMap", posterTex);
+        posterGeo.setMaterial(posterMat);
+        holder.attachChild(posterGeo);
+
+        // Bold "LIGHT WEIGHT BABY!" header plaque cleanly above the frame
+        float headerW = posterW + 0.55f;
+        float headerH = 0.42f;
+        Geometry headerGeo = new Geometry(name + "_Header", new Quad(headerW, headerH));
+        headerGeo.setLocalTranslation(-headerW * 0.5f, posterH * 0.5f + 0.14f, 0.025f);
+        Material headerMat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        headerMat.setTexture("ColorMap", headerTex);
+        headerGeo.setMaterial(headerMat);
+        holder.attachChild(headerGeo);
+
+        parent.attachChild(holder);
     }
 
     private void addWallQuad(Node parent, AssetManager assetManager, String name, Texture2D tex,

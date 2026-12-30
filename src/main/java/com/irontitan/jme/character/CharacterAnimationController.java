@@ -11,9 +11,9 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * Reusable procedural skeletal animation controller for the 65-joint Universal Base Character rig.
- * Since the supplied glTF models contain 0 baked animation clips, this controller drives
- * the actual skeleton joints with smooth blending across locomotion, combat, and exercise states.
+ * Character-space procedural skeletal animation controller for the 65-joint Universal Base Character rig.
+ * Converts desired character-space rotations (X=Right/Pitch, Y=Up/Yaw, Z=Forward/Roll) into each
+ * bone's local space using its rest model-space orientation, ensuring natural human arm/leg movement.
  */
 public class CharacterAnimationController {
 
@@ -62,11 +62,17 @@ public class CharacterAnimationController {
         }
     }
 
+    // T-pose to natural arms-down angle (~71 degrees)
+    private static final float ARM_DOWN_Z = 1.24f;
+
     private final Map<BoneSlot, Joint> joints = new EnumMap<>(BoneSlot.class);
-    private final Map<BoneSlot, Quaternion> restRots = new EnumMap<>(BoneSlot.class);
-    private final Map<BoneSlot, Quaternion> currentDeltas = new EnumMap<>(BoneSlot.class);
-    private final Map<BoneSlot, Quaternion> targetDeltas = new EnumMap<>(BoneSlot.class);
-    private Vector3f pelvisRestPos = Vector3f.ZERO;
+    private final Map<BoneSlot, Quaternion> restLocalRots = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Quaternion> restModelRots = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Quaternion> invRestModelRots = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Quaternion> currentCharRots = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Quaternion> targetCharRots = new EnumMap<>(BoneSlot.class);
+
+    private Vector3f pelvisRestLocalPos = Vector3f.ZERO;
     private float currentPelvisDrop = 0f;
     private float targetPelvisDrop = 0f;
 
@@ -75,7 +81,8 @@ public class CharacterAnimationController {
     private float actionTimer = 0f;
     private boolean actionLocked = false;
 
-    private final Quaternion scratchQuat = new Quaternion();
+    private final Quaternion scratchA = new Quaternion();
+    private final Quaternion scratchB = new Quaternion();
     private final Vector3f scratchVec = new Vector3f();
 
     public CharacterAnimationController(SkinningControl skinningControl) {
@@ -86,15 +93,19 @@ public class CharacterAnimationController {
         if (armature == null) {
             return;
         }
+        armature.update();
         for (BoneSlot slot : BoneSlot.values()) {
             Joint j = armature.getJoint(slot.jointName);
             if (j != null) {
                 joints.put(slot, j);
-                restRots.put(slot, j.getLocalRotation().clone());
-                currentDeltas.put(slot, new Quaternion());
-                targetDeltas.put(slot, new Quaternion());
+                restLocalRots.put(slot, j.getLocalRotation().clone());
+                Quaternion modelRot = j.getModelTransform().getRotation().clone();
+                restModelRots.put(slot, modelRot);
+                invRestModelRots.put(slot, modelRot.inverse());
+                currentCharRots.put(slot, new Quaternion());
+                targetCharRots.put(slot, new Quaternion());
                 if (slot == BoneSlot.PELVIS) {
-                    pelvisRestPos = j.getLocalTranslation().clone();
+                    pelvisRestLocalPos = j.getLocalTranslation().clone();
                 }
             }
         }
@@ -142,33 +153,39 @@ public class CharacterAnimationController {
         }
 
         float speed = switch (currentState) {
-            case IDLE, IDLE_ARMS_CROSSED, IDLE_READY -> 2.0f;
-            case WALKING -> 7.5f;
-            case RUNNING -> 11.5f;
-            case SPRINTING -> 15.0f;
+            case IDLE, IDLE_ARMS_CROSSED, IDLE_READY -> 1.8f;
+            case WALKING -> 7.2f;
+            case RUNNING -> 11.2f;
+            case SPRINTING -> 14.5f;
             case TURNING, STOP -> 6.0f;
-            case PUNCHING, KICKING, HIT_REACTION -> 12.0f;
-            case FLEXING, BLOCKING -> 4.0f;
-            case BENCH_PRESS, SQUAT, DEADLIFT, BICEP_CURL, SHOULDER_PRESS -> 3.4f;
+            case PUNCHING, KICKING, HIT_REACTION -> 11.0f;
+            case FLEXING, BLOCKING -> 3.5f;
+            case BENCH_PRESS, SQUAT, DEADLIFT, BICEP_CURL, SHOULDER_PRESS -> 3.2f;
         };
         phase += tpf * speed;
 
         resetTargets();
         computeTargetPose();
 
-        // Smooth blend to avoid any animation snapping
-        float blend = Math.min(1f, 12.0f * tpf);
+        // Smooth slerp blending prevents animation snapping
+        float blend = Math.min(1f, 11.0f * tpf);
         currentPelvisDrop = FastMath.interpolateLinear(blend, currentPelvisDrop, targetPelvisDrop);
 
         for (Map.Entry<BoneSlot, Joint> entry : joints.entrySet()) {
             BoneSlot slot = entry.getKey();
             Joint joint = entry.getValue();
-            Quaternion cur = currentDeltas.get(slot);
-            Quaternion tgt = targetDeltas.get(slot);
-            cur.slerp(tgt, blend);
-            joint.setLocalRotation(restRots.get(slot).mult(cur, scratchQuat));
+            Quaternion curChar = currentCharRots.get(slot);
+            Quaternion tgtChar = targetCharRots.get(slot);
+            curChar.slerp(tgtChar, blend);
+
+            // Convert character-space rotation into joint-local delta: inv(R_model) * Q_char * R_model
+            invRestModelRots.get(slot).mult(curChar, scratchA);
+            scratchA.mult(restModelRots.get(slot), scratchB);
+            joint.setLocalRotation(restLocalRots.get(slot).mult(scratchB, scratchA));
+
             if (slot == BoneSlot.PELVIS) {
-                scratchVec.set(pelvisRestPos.x, pelvisRestPos.y, pelvisRestPos.z - currentPelvisDrop);
+                // Pelvis local Z is vertical in UE5-exported glTF
+                scratchVec.set(pelvisRestLocalPos.x, pelvisRestLocalPos.y, pelvisRestLocalPos.z - currentPelvisDrop);
                 joint.setLocalTranslation(scratchVec);
             }
         }
@@ -176,7 +193,7 @@ public class CharacterAnimationController {
 
     private void resetTargets() {
         targetPelvisDrop = 0f;
-        for (Quaternion q : targetDeltas.values()) {
+        for (Quaternion q : targetCharRots.values()) {
             q.loadIdentity();
         }
     }
@@ -187,143 +204,163 @@ public class CharacterAnimationController {
 
         switch (currentState) {
             case IDLE -> {
-                setEuler(BoneSlot.SPINE_02, s * 0.03f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, 0f, 0f, 0.08f + s * 0.02f);
-                setEuler(BoneSlot.UPPERARM_R, 0f, 0f, -0.08f - s * 0.02f);
-                setEuler(BoneSlot.LOWERARM_L, -0.15f, 0f, 0f);
-                setEuler(BoneSlot.LOWERARM_R, -0.15f, 0f, 0f);
+                // Natural relaxed standing posture with subtle breathing & weight shift
+                setCharEuler(BoneSlot.PELVIS, 0f, 0f, s * 0.015f);
+                setCharEuler(BoneSlot.SPINE_02, s * 0.025f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.05f, 0f, -ARM_DOWN_Z + s * 0.02f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.05f, 0f, ARM_DOWN_Z - s * 0.02f);
+                setCharEuler(BoneSlot.LOWERARM_L, -0.18f, 0f, 0f);
+                setCharEuler(BoneSlot.LOWERARM_R, -0.18f, 0f, 0f);
             }
             case IDLE_ARMS_CROSSED -> {
-                setEuler(BoneSlot.SPINE_02, s * 0.02f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.45f, 0.35f, 0.15f);
-                setEuler(BoneSlot.LOWERARM_L, -1.35f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_R, -0.45f, -0.35f, -0.15f);
-                setEuler(BoneSlot.LOWERARM_R, -1.35f, 0f, 0f);
+                setCharEuler(BoneSlot.SPINE_02, s * 0.02f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.35f, -0.45f, -ARM_DOWN_Z + 0.12f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.25f, -0.45f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.35f, 0.45f, ARM_DOWN_Z - 0.12f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.25f, 0.45f, 0f);
             }
             case IDLE_READY -> {
-                targetPelvisDrop = 0.05f;
-                setEuler(BoneSlot.SPINE_01, 0.10f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_L, -0.18f, 0f, 0f);
-                setEuler(BoneSlot.CALF_L, 0.20f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_R, -0.18f, 0f, 0f);
-                setEuler(BoneSlot.CALF_R, 0.20f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.45f, 0f, 0.20f);
-                setEuler(BoneSlot.LOWERARM_L, -1.10f + s * 0.06f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_R, -0.45f, 0f, -0.20f);
-                setEuler(BoneSlot.LOWERARM_R, -1.10f + s * 0.06f, 0f, 0f);
+                targetPelvisDrop = 0.04f;
+                setCharEuler(BoneSlot.SPINE_01, 0.08f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_L, -0.16f, 0f, 0.05f);
+                setCharEuler(BoneSlot.CALF_L, 0.22f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_R, -0.16f, 0f, -0.05f);
+                setCharEuler(BoneSlot.CALF_R, 0.22f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.45f, -0.15f, -ARM_DOWN_Z + 0.20f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.15f + s * 0.05f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.45f, 0.15f, ARM_DOWN_Z - 0.20f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.15f + s * 0.05f, 0f, 0f);
+            }
+            case WALKING -> applyHumanStride(0.42f, 0.36f, 0.62f, 0.32f, 0.04f, s, c);
+            case RUNNING -> applyHumanStride(0.70f, 0.68f, 1.05f, 0.95f, 0.14f, s, c);
+            case SPRINTING -> applyHumanStride(0.88f, 0.85f, 1.25f, 1.15f, 0.22f, s, c);
+            case TURNING -> {
+                setCharEuler(BoneSlot.SPINE_02, 0f, s * 0.14f, 0f);
+                setCharEuler(BoneSlot.HEAD, 0f, s * 0.20f, 0f);
+                setCharEuler(BoneSlot.THIGH_L, -s * 0.15f, 0f, 0f);
+                setCharEuler(BoneSlot.CALF_L, Math.max(0f, s) * 0.25f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_R, s * 0.15f, 0f, 0f);
+                setCharEuler(BoneSlot.CALF_R, Math.max(0f, -s) * 0.25f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.08f, 0f, -ARM_DOWN_Z + 0.08f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.08f, 0f, ARM_DOWN_Z - 0.08f);
             }
             case STOP -> {
-                targetPelvisDrop = 0.06f;
-                setEuler(BoneSlot.SPINE_01, -0.06f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_L, -0.15f, 0f, 0f);
-                setEuler(BoneSlot.CALF_L, 0.22f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_R, 0.10f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, 0.12f, 0f, 0.18f);
-                setEuler(BoneSlot.UPPERARM_R, -0.12f, 0f, -0.18f);
-            }
-            case HIT_REACTION -> {
-                float recoil = Math.max(0f, s);
-                setEuler(BoneSlot.SPINE_02, -0.35f * recoil, 0.18f * recoil, 0f);
-                setEuler(BoneSlot.HEAD, -0.25f * recoil, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.30f, 0f, 0.55f * recoil);
-                setEuler(BoneSlot.UPPERARM_R, -0.30f, 0f, -0.55f * recoil);
-            }
-            case WALKING -> applyStride(0.45f, 0.50f, 0.05f, s, c);
-            case RUNNING -> applyStride(0.75f, 0.90f, 0.14f, s, c);
-            case SPRINTING -> applyStride(0.95f, 1.15f, 0.24f, s, c);
-            case TURNING -> {
-                setEuler(BoneSlot.SPINE_02, 0f, s * 0.16f, 0f);
-                setEuler(BoneSlot.HEAD, 0f, s * 0.22f, 0f);
-                setEuler(BoneSlot.THIGH_L, s * 0.18f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_R, -s * 0.18f, 0f, 0f);
+                targetPelvisDrop = 0.04f;
+                setCharEuler(BoneSlot.SPINE_01, -0.05f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_L, -0.14f, 0f, 0f);
+                setCharEuler(BoneSlot.CALF_L, 0.20f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_R, 0.08f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, 0.10f, 0f, -ARM_DOWN_Z + 0.10f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.10f, 0f, ARM_DOWN_Z - 0.10f);
             }
             case FLEXING -> {
-                setEuler(BoneSlot.SPINE_02, -0.08f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, 0.20f, 0f, 1.25f);
-                setEuler(BoneSlot.UPPERARM_R, 0.20f, 0f, -1.25f);
-                setEuler(BoneSlot.LOWERARM_L, -1.65f - s * 0.12f, 0f, 0f);
-                setEuler(BoneSlot.LOWERARM_R, -1.65f - s * 0.12f, 0f, 0f);
+                // Double-biceps bodybuilding pose
+                setCharEuler(BoneSlot.SPINE_02, -0.08f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.15f, 0f, 0.12f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.65f - s * 0.10f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.15f, 0f, -0.12f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.65f - s * 0.10f, 0f, 0f);
             }
             case PUNCHING -> {
                 float jab = Math.max(0f, s);
                 float cross = Math.max(0f, -s);
-                setEuler(BoneSlot.SPINE_02, 0.08f, (jab - cross) * 0.28f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.65f - jab * 0.75f, 0f, 0.25f);
-                setEuler(BoneSlot.LOWERARM_L, -1.20f + jab * 1.05f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_R, -0.65f - cross * 0.75f, 0f, -0.25f);
-                setEuler(BoneSlot.LOWERARM_R, -1.20f + cross * 1.05f, 0f, 0f);
+                setCharEuler(BoneSlot.SPINE_02, 0.08f, (cross - jab) * 0.25f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.75f - jab * 0.65f, -0.15f, -ARM_DOWN_Z + 0.25f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.25f + jab * 1.05f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.75f - cross * 0.65f, 0.15f, ARM_DOWN_Z - 0.25f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.25f + cross * 1.05f, 0f, 0f);
             }
             case KICKING -> {
                 float kick = Math.max(0f, s);
-                setEuler(BoneSlot.SPINE_02, -0.18f * kick, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.75f, 0f, 0.35f);
-                setEuler(BoneSlot.UPPERARM_R, -0.75f, 0f, -0.35f);
-                setEuler(BoneSlot.THIGH_R, -kick * 1.15f, 0f, 0f);
-                setEuler(BoneSlot.CALF_R, kick * 0.35f, 0f, 0f);
+                setCharEuler(BoneSlot.SPINE_02, -0.15f * kick, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.65f, 0f, -ARM_DOWN_Z + 0.30f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.10f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.65f, 0f, ARM_DOWN_Z - 0.30f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.10f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_R, -kick * 1.15f, 0f, 0f);
+                setCharEuler(BoneSlot.CALF_R, kick * 0.35f, 0f, 0f);
             }
             case BLOCKING -> {
-                setEuler(BoneSlot.SPINE_02, 0.14f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.95f, 0.25f, 0.20f);
-                setEuler(BoneSlot.LOWERARM_L, -1.45f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_R, -0.95f, -0.25f, -0.20f);
-                setEuler(BoneSlot.LOWERARM_R, -1.45f, 0f, 0f);
+                setCharEuler(BoneSlot.SPINE_02, 0.12f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.85f, -0.25f, -ARM_DOWN_Z + 0.25f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.55f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.85f, 0.25f, ARM_DOWN_Z - 0.25f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.55f, 0f, 0f);
+            }
+            case HIT_REACTION -> {
+                float recoil = Math.max(0f, s);
+                setCharEuler(BoneSlot.SPINE_02, -0.32f * recoil, 0.15f * recoil, 0f);
+                setCharEuler(BoneSlot.HEAD, -0.22f * recoil, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.25f, 0f, -ARM_DOWN_Z + 0.45f * recoil);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.25f, 0f, ARM_DOWN_Z - 0.45f * recoil);
             }
             case SQUAT -> {
                 float rep = (s + 1f) * 0.5f;
-                targetPelvisDrop = rep * 0.34f;
-                setEuler(BoneSlot.SPINE_01, rep * 0.22f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_L, -rep * 1.15f, 0f, 0f);
-                setEuler(BoneSlot.CALF_L, rep * 1.25f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_R, -rep * 1.15f, 0f, 0f);
-                setEuler(BoneSlot.CALF_R, rep * 1.25f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.80f, 0f, 0.55f);
-                setEuler(BoneSlot.UPPERARM_R, -0.80f, 0f, -0.55f);
-                setEuler(BoneSlot.LOWERARM_L, -1.20f, 0f, 0f);
-                setEuler(BoneSlot.LOWERARM_R, -1.20f, 0f, 0f);
+                targetPelvisDrop = rep * 0.36f;
+                setCharEuler(BoneSlot.SPINE_01, rep * 0.22f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_L, -rep * 1.15f, 0f, 0.08f);
+                setCharEuler(BoneSlot.CALF_L, rep * 1.35f, 0f, 0f);
+                setCharEuler(BoneSlot.FOOT_L, -rep * 0.20f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_R, -rep * 1.15f, 0f, -0.08f);
+                setCharEuler(BoneSlot.CALF_R, rep * 1.35f, 0f, 0f);
+                setCharEuler(BoneSlot.FOOT_R, -rep * 0.20f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.75f, 0f, -ARM_DOWN_Z + 0.55f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.20f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.75f, 0f, ARM_DOWN_Z - 0.55f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.20f, 0f, 0f);
             }
             case DEADLIFT -> {
                 float rep = (s + 1f) * 0.5f;
-                targetPelvisDrop = rep * 0.20f;
-                setEuler(BoneSlot.SPINE_01, rep * 0.55f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_L, -rep * 0.65f, 0f, 0f);
-                setEuler(BoneSlot.CALF_L, rep * 0.65f, 0f, 0f);
-                setEuler(BoneSlot.THIGH_R, -rep * 0.65f, 0f, 0f);
-                setEuler(BoneSlot.CALF_R, rep * 0.65f, 0f, 0f);
-                setEuler(BoneSlot.UPPERARM_L, -0.25f, 0f, 0.12f);
-                setEuler(BoneSlot.UPPERARM_R, -0.25f, 0f, -0.12f);
+                targetPelvisDrop = rep * 0.22f;
+                setCharEuler(BoneSlot.SPINE_01, rep * 0.58f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_L, -rep * 0.65f, 0f, 0f);
+                setCharEuler(BoneSlot.CALF_L, rep * 0.68f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_R, -rep * 0.65f, 0f, 0f);
+                setCharEuler(BoneSlot.CALF_R, rep * 0.68f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.25f, 0f, -ARM_DOWN_Z + 0.12f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.25f, 0f, ARM_DOWN_Z - 0.12f);
             }
             case BICEP_CURL -> {
                 float rep = (s + 1f) * 0.5f;
-                setEuler(BoneSlot.UPPERARM_L, 0.08f, 0f, 0.10f);
-                setEuler(BoneSlot.UPPERARM_R, 0.08f, 0f, -0.10f);
-                setEuler(BoneSlot.LOWERARM_L, -0.20f - rep * 1.55f, 0f, 0f);
-                setEuler(BoneSlot.LOWERARM_R, -0.20f - rep * 1.55f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.08f, 0f, -ARM_DOWN_Z + 0.08f);
+                setCharEuler(BoneSlot.LOWERARM_L, -0.25f - rep * 1.65f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.08f, 0f, ARM_DOWN_Z - 0.08f);
+                setCharEuler(BoneSlot.LOWERARM_R, -0.25f - rep * 1.65f, 0f, 0f);
             }
             case SHOULDER_PRESS, BENCH_PRESS -> {
                 float rep = (s + 1f) * 0.5f;
-                setEuler(BoneSlot.UPPERARM_L, -0.40f - rep * 0.85f, 0f, 0.85f - rep * 0.35f);
-                setEuler(BoneSlot.UPPERARM_R, -0.40f - rep * 0.85f, 0f, -0.85f + rep * 0.35f);
-                setEuler(BoneSlot.LOWERARM_L, -1.35f + rep * 1.15f, 0f, 0f);
-                setEuler(BoneSlot.LOWERARM_R, -1.35f + rep * 1.15f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_L, -0.45f - rep * 0.90f, 0f, -0.25f + rep * 0.15f);
+                setCharEuler(BoneSlot.LOWERARM_L, -1.35f + rep * 1.15f, 0f, 0f);
+                setCharEuler(BoneSlot.UPPERARM_R, -0.45f - rep * 0.90f, 0f, 0.25f - rep * 0.15f);
+                setCharEuler(BoneSlot.LOWERARM_R, -1.35f + rep * 1.15f, 0f, 0f);
             }
         }
     }
 
-    private void applyStride(float legAmp, float armAmp, float lean, float s, float c) {
-        targetPelvisDrop = Math.abs(c) * 0.03f;
-        setEuler(BoneSlot.SPINE_01, lean, s * 0.06f, 0f);
-        setEuler(BoneSlot.THIGH_L, s * legAmp, 0f, 0f);
-        setEuler(BoneSlot.CALF_L, Math.max(0f, -c) * legAmp * 0.9f, 0f, 0f);
-        setEuler(BoneSlot.THIGH_R, -s * legAmp, 0f, 0f);
-        setEuler(BoneSlot.CALF_R, Math.max(0f, c) * legAmp * 0.9f, 0f, 0f);
-        setEuler(BoneSlot.UPPERARM_L, -s * armAmp, 0f, 0.10f);
-        setEuler(BoneSlot.LOWERARM_L, -0.35f - Math.max(0f, -s) * 0.35f, 0f, 0f);
-        setEuler(BoneSlot.UPPERARM_R, s * armAmp, 0f, -0.10f);
-        setEuler(BoneSlot.LOWERARM_R, -0.35f - Math.max(0f, s) * 0.35f, 0f, 0f);
+    private void applyHumanStride(float legAmp, float armAmp, float kneeBendAmp, float elbowBendBase,
+                                  float forwardLean, float s, float c) {
+        targetPelvisDrop = Math.abs(c) * 0.035f;
+        setCharEuler(BoneSlot.PELVIS, 0f, s * 0.04f, s * 0.025f);
+        setCharEuler(BoneSlot.SPINE_01, forwardLean, -s * 0.06f, 0f);
+
+        // Opposite arm and leg swing together: Left leg forward (-rx) <-> Right arm forward (-rx)
+        setCharEuler(BoneSlot.THIGH_L, -s * legAmp, 0f, 0f);
+        setCharEuler(BoneSlot.CALF_L, Math.max(0f, c) * kneeBendAmp + 0.08f, 0f, 0f);
+        setCharEuler(BoneSlot.FOOT_L, Math.max(0f, s) * 0.18f, 0f, 0f);
+
+        setCharEuler(BoneSlot.THIGH_R, s * legAmp, 0f, 0f);
+        setCharEuler(BoneSlot.CALF_R, Math.max(0f, -c) * kneeBendAmp + 0.08f, 0f, 0f);
+        setCharEuler(BoneSlot.FOOT_R, Math.max(0f, -s) * 0.18f, 0f, 0f);
+
+        setCharEuler(BoneSlot.UPPERARM_L, s * armAmp, 0f, -ARM_DOWN_Z + 0.08f);
+        setCharEuler(BoneSlot.LOWERARM_L, -elbowBendBase - Math.max(0f, -s) * 0.35f, 0f, 0f);
+
+        setCharEuler(BoneSlot.UPPERARM_R, -s * armAmp, 0f, ARM_DOWN_Z - 0.08f);
+        setCharEuler(BoneSlot.LOWERARM_R, -elbowBendBase - Math.max(0f, s) * 0.35f, 0f, 0f);
     }
 
-    private void setEuler(BoneSlot slot, float rx, float ry, float rz) {
-        Quaternion q = targetDeltas.get(slot);
+    private void setCharEuler(BoneSlot slot, float rx, float ry, float rz) {
+        Quaternion q = targetCharRots.get(slot);
         if (q != null) {
             q.fromAngles(rx, ry, rz);
         }

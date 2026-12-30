@@ -41,6 +41,16 @@ public class CharacterAppearance {
         }
     }
 
+    public enum OutfitStyle {
+        TANK_SHORTS,
+        TANK_JOGGERS,
+        TSHIRT_SHORTS,
+        COMPRESSION_JOGGERS,
+        TSHIRT_JOGGERS,
+        TANK_LEGGINGS,
+        COMPRESSION_LEGGINGS
+    }
+
     public enum Accessory {
         NONE,
         LIFTING_BELT,
@@ -55,7 +65,10 @@ public class CharacterAppearance {
     private final HairStyle hairStyle;
     private final boolean hasBeard;
     private final ColorRGBA hairColor;
-    private final ColorRGBA outfitTint;
+    private final OutfitStyle outfitStyle;
+    private final ColorRGBA topColor;
+    private final ColorRGBA bottomColor;
+    private final ColorRGBA shoeColor;
     private final float heightScale;
     private final Accessory accessory;
 
@@ -64,7 +77,10 @@ public class CharacterAppearance {
                                HairStyle hairStyle,
                                boolean hasBeard,
                                ColorRGBA hairColor,
-                               ColorRGBA outfitTint,
+                               OutfitStyle outfitStyle,
+                               ColorRGBA topColor,
+                               ColorRGBA bottomColor,
+                               ColorRGBA shoeColor,
                                float heightScale,
                                Accessory accessory) {
         this.bodyType = bodyType;
@@ -72,7 +88,10 @@ public class CharacterAppearance {
         this.hairStyle = hairStyle;
         this.hasBeard = hasBeard;
         this.hairColor = hairColor.clone();
-        this.outfitTint = outfitTint.clone();
+        this.outfitStyle = outfitStyle;
+        this.topColor = topColor.clone();
+        this.bottomColor = bottomColor.clone();
+        this.shoeColor = shoeColor.clone();
         this.heightScale = heightScale;
         this.accessory = accessory;
     }
@@ -97,8 +116,20 @@ public class CharacterAppearance {
         return hairColor;
     }
 
-    public ColorRGBA getOutfitTint() {
-        return outfitTint;
+    public OutfitStyle getOutfitStyle() {
+        return outfitStyle;
+    }
+
+    public ColorRGBA getTopColor() {
+        return topColor;
+    }
+
+    public ColorRGBA getBottomColor() {
+        return bottomColor;
+    }
+
+    public ColorRGBA getShoeColor() {
+        return shoeColor;
     }
 
     public float getHeightScale() {

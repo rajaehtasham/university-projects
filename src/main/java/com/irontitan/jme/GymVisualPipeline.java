@@ -98,6 +98,9 @@ public class GymVisualPipeline {
         // 4. Boxing & Combat Zone: red accent
         addZonePointLight(rootNode, GymZoneBuilder.toWorldX(1440), 4.4f, GymZoneBuilder.toWorldZ(820),
                 new ColorRGBA(1.50f, 0.38f, 0.34f, 1f), 16f);
+        // 5. Ronnie Coleman wall display accent light
+        addZonePointLight(rootNode, -5.4f, 3.1f, -IronTitan3DApp.GYM_DEPTH * 0.5f + 1.4f,
+                new ColorRGBA(1.25f, 1.05f, 0.78f, 1f), 8f);
     }
 
     private void addZonePointLight(Node rootNode, float x, float y, float z, ColorRGBA color, float radius) {

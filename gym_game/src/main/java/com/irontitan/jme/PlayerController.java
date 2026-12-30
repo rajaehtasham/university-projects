@@ -11,7 +11,8 @@ public class PlayerController {
 
     public static final float PLAYER_RADIUS = 0.42f;
     public static final float WALK_SPEED = 3.8f;      // 190 px/s @ 50 px/m
-    public static final float SPRINT_MULTIPLIER = 1.55f;
+    public static final float SPRINT_MULTIPLIER = 1.60f;
+    public static final float SPEED_BLEND_RATE = 8.5f;
     public static final float DASH_DURATION = 0.14f;
     public static final float DASH_SPEED = 13.0f;     // ~1.82m burst matching 2D 90px dash
     public static final float DASH_COOLDOWN = 0.85f;
@@ -20,6 +21,7 @@ public class PlayerController {
     // Spawn at center-ish open area (2D: 900, 560 -> 3D: 0.0, -0.4)
     private final Vector3f position = new Vector3f(0f, 0f, -0.4f);
     private float facingYaw = FastMath.PI; // Facing -Z (into the gym)
+    private float currentSpeed = WALK_SPEED;
     private float walkCycle = 0f;
     private boolean moving = false;
     private boolean sprinting = false;
@@ -73,8 +75,9 @@ public class PlayerController {
         float lenSq = moveDir.lengthSquared();
         if (lenSq > 1e-4f) {
             moveDir.normalizeLocal();
-            float speed = WALK_SPEED * (sprint ? SPRINT_MULTIPLIER : 1.0f);
-            collision.resolveCircleMove(position, moveDir.x * speed * tpf, moveDir.z * speed * tpf, PLAYER_RADIUS);
+            float targetSpeed = WALK_SPEED * (sprint ? SPRINT_MULTIPLIER : 1.0f);
+            currentSpeed = FastMath.interpolateLinear(Math.min(1f, SPEED_BLEND_RATE * tpf), currentSpeed, targetSpeed);
+            collision.resolveCircleMove(position, moveDir.x * currentSpeed * tpf, moveDir.z * currentSpeed * tpf, PLAYER_RADIUS);
 
             if (!firstPerson) {
                 float targetYaw = FastMath.atan2(moveDir.x, moveDir.z);

@@ -1,6 +1,10 @@
 package com.irontitan.jme;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.font.BitmapText;
+import com.jme3.input.KeyInput;
+import com.jme3.input.controls.ActionListener;
+import com.jme3.input.controls.KeyTrigger;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -12,8 +16,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.system.AppSettings;
 
 /**
- * Step 1: jMonkeyEngine 3D entry point for Iron Titan Gym.
- * Renders an empty low-poly gym floor with basic lighting and camera.
+ * Step 2: jMonkeyEngine 3D gym environment with 2D-matched zones and low-poly equipment.
  */
 public class IronTitan3DApp extends SimpleApplication {
 
@@ -21,14 +24,20 @@ public class IronTitan3DApp extends SimpleApplication {
     public static final float GYM_WIDTH = 36.0f;
     public static final float GYM_DEPTH = 23.2f;
 
+    private BitmapText fpsText;
+    private boolean fpsVisible = true;
+    private float fpsTimer = 0f;
+    private int frameCount = 0;
+
     public static void main(String[] args) {
         IronTitan3DApp app = new IronTitan3DApp();
         AppSettings settings = new AppSettings(true);
         settings.setTitle("Iron Titan Gym 3D");
         settings.setResolution(1280, 720);
-        settings.setFrameRate(60);
-        settings.setVSync(true);
-        settings.setSamples(4);
+        // Disable VSync + frame cap + 4x MSAA to prevent 20 FPS throttling on integrated GPUs
+        settings.setFrameRate(-1);
+        settings.setVSync(false);
+        settings.setSamples(0);
         app.setSettings(settings);
         app.setShowSettings(false);
         app.start();
@@ -36,11 +45,52 @@ public class IronTitan3DApp extends SimpleApplication {
 
     @Override
     public void simpleInitApp() {
+        setDisplayStatView(false);
+        setDisplayFps(false);
         viewPort.setBackgroundColor(new ColorRGBA(0.08f, 0.09f, 0.12f, 1.0f));
 
         setupLighting();
         buildEmptyGymFloor();
+        rootNode.attachChild(new GymZoneBuilder(assetManager).buildAllZones(assetManager));
         setupCamera();
+        setupFpsCounter();
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        if (!fpsVisible || fpsText == null) {
+            return;
+        }
+        frameCount++;
+        fpsTimer += tpf;
+        if (fpsTimer >= 0.25f) {
+            int fps = Math.round(frameCount / fpsTimer);
+            fpsText.setText("FPS: " + fps);
+            frameCount = 0;
+            fpsTimer = 0f;
+        }
+    }
+
+    private void setupFpsCounter() {
+        guiFont = assetManager.loadFont("Interface/Fonts/Default.fnt");
+        fpsText = new BitmapText(guiFont);
+        fpsText.setSize(guiFont.getCharSet().getRenderedSize());
+        fpsText.setColor(ColorRGBA.Green);
+        fpsText.setText("FPS: --");
+        fpsText.setLocalTranslation(12f, settings.getHeight() - 12f, 0f);
+        guiNode.attachChild(fpsText);
+
+        inputManager.addMapping("ToggleFps", new KeyTrigger(KeyInput.KEY_F3));
+        inputManager.addListener((ActionListener) (name, isPressed, tpf) -> {
+            if ("ToggleFps".equals(name) && isPressed) {
+                fpsVisible = !fpsVisible;
+                if (fpsVisible) {
+                    guiNode.attachChild(fpsText);
+                } else {
+                    fpsText.removeFromParent();
+                }
+            }
+        }, "ToggleFps");
     }
 
     private void setupLighting() {

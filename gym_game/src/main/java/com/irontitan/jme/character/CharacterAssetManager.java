@@ -2,10 +2,14 @@ package com.irontitan.jme.character;
 
 import com.irontitan.jme.character.CharacterAppearance.BodyType;
 import com.irontitan.jme.character.CharacterAppearance.HairStyle;
+import com.irontitan.jme.character.CharacterAppearance.OutfitStyle;
 import com.irontitan.jme.character.CharacterAppearance.SkinTone;
+import com.irontitan.jme.character.GymClothingTextureBaker.BakedTextures;
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.TextureKey;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.texture.Texture;
 
@@ -50,53 +54,39 @@ public class CharacterAssetManager {
         return template.clone(false);
     }
 
-    public Material getBodyMaterial(BodyType bodyType, SkinTone skinTone, ColorRGBA outfitTint) {
-        String key = bodyType.name() + "_" + skinTone.name() + "_"
-                + Math.round(outfitTint.r * 255) + "_"
-                + Math.round(outfitTint.g * 255) + "_"
-                + Math.round(outfitTint.b * 255);
+    public Material getBodyMaterial(Mesh bodyMesh,
+                                    BodyType bodyType,
+                                    SkinTone skinTone,
+                                    OutfitStyle outfitStyle,
+                                    ColorRGBA topColor,
+                                    ColorRGBA bottomColor,
+                                    ColorRGBA shoeColor) {
+        String key = bodyType.name() + "_" + skinTone.name() + "_" + outfitStyle.name()
+                + "_" + colorKey(topColor) + "_" + colorKey(bottomColor) + "_" + colorKey(shoeColor);
 
         return bodyMaterialCache.computeIfAbsent(key, k -> {
             Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
 
-            String basePath;
-            String normalPath;
-            String roughPath;
-            if (bodyType == BodyType.FEMALE) {
-                basePath = (skinTone == SkinTone.DARK || skinTone == SkinTone.MEDIUM)
-                        ? "Models/Characters/T_Superhero_Female_Dark_BaseColor.png"
-                        : "Models/Characters/T_Superhero_Female_Light_BaseColor.png";
-                normalPath = "Models/Characters/T_Superhero_Female_Normal.png";
-                roughPath = "Models/Characters/T_Superhero_Female_Roughness.png";
-            } else {
-                basePath = (skinTone == SkinTone.DARK)
-                        ? "Models/Characters/T_Superhero_Male_Dark.png"
-                        : "Models/Characters/T_Superhero_Male_Ligh.png";
-                normalPath = "Models/Characters/T_Superhero_Male_Normal.png";
-                roughPath = "Models/Characters/T_Superhero_Male_Roughness.png";
-            }
-
-            ColorRGBA toneTint = switch (skinTone) {
-                case LIGHT -> new ColorRGBA(1.00f, 0.98f, 0.96f, 1f);
-                case TAN -> new ColorRGBA(0.92f, 0.80f, 0.70f, 1f);
-                case MEDIUM -> new ColorRGBA(0.84f, 0.72f, 0.64f, 1f);
-                case DARK -> new ColorRGBA(0.94f, 0.90f, 0.88f, 1f);
-            };
-            ColorRGBA combined = new ColorRGBA(
-                    toneTint.r * outfitTint.r,
-                    toneTint.g * outfitTint.g,
-                    toneTint.b * outfitTint.b,
-                    1f
+            BakedTextures baked = GymClothingTextureBaker.bakeCharacterTextures(
+                    bodyMesh, bodyType, skinTone, outfitStyle, topColor, bottomColor, shoeColor
             );
 
-            mat.setTexture("BaseColorMap", loadTexture(basePath));
-            mat.setTexture("NormalMap", loadTexture(normalPath));
-            mat.setTexture("RoughnessMap", loadTexture(roughPath));
-            mat.setColor("BaseColor", combined);
+            String normalPath = (bodyType == BodyType.FEMALE)
+                    ? "Models/Characters/T_Superhero_Female_Normal.png"
+                    : "Models/Characters/T_Superhero_Male_Normal.png";
+
+            mat.setTexture("BaseColorMap", baked.baseColorMap);
+            mat.setTexture("NormalMap", loadGltfTexture(normalPath));
+            mat.setTexture("RoughnessMap", baked.roughnessMap);
+            mat.setColor("BaseColor", ColorRGBA.White);
             mat.setFloat("Metallic", 0.0f);
-            mat.setFloat("Roughness", 0.68f);
+            mat.setFloat("Roughness", 1.0f);
             return mat;
         });
+    }
+
+    private String colorKey(ColorRGBA c) {
+        return Math.round(c.r * 255) + "_" + Math.round(c.g * 255) + "_" + Math.round(c.b * 255);
     }
 
     public Material getHairMaterial(HairStyle style, ColorRGBA hairColor) {
@@ -109,8 +99,8 @@ public class CharacterAssetManager {
             Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
             String baseTex = useHair2 ? "Models/Hairstyles/T_Hair_2_BaseColor.png" : "Models/Hairstyles/T_Hair_1_BaseColor.png";
             String normTex = useHair2 ? "Models/Hairstyles/T_Hair_2_Normal.png" : "Models/Hairstyles/T_Hair_1_Normal.png";
-            mat.setTexture("BaseColorMap", loadTexture(baseTex));
-            mat.setTexture("NormalMap", loadTexture(normTex));
+            mat.setTexture("BaseColorMap", loadGltfTexture(baseTex));
+            mat.setTexture("NormalMap", loadGltfTexture(normTex));
             mat.setColor("BaseColor", hairColor);
             mat.setFloat("Metallic", 0.04f);
             mat.setFloat("Roughness", 0.52f);
@@ -121,13 +111,17 @@ public class CharacterAssetManager {
     public Material getEyeMaterial() {
         return accessoryMaterialCache.computeIfAbsent("EYE_BROWN", k -> {
             Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
-            mat.setTexture("BaseColorMap", loadTexture("Models/Characters/T_Eye_Brown.png"));
-            mat.setTexture("NormalMap", loadTexture("Models/Characters/T_Eye_Normal.png"));
+            mat.setTexture("BaseColorMap", loadGltfTexture("Models/Characters/T_Eye_Brown.png"));
+            mat.setTexture("NormalMap", loadGltfTexture("Models/Characters/T_Eye_Normal.png"));
             mat.setColor("BaseColor", ColorRGBA.White);
             mat.setFloat("Metallic", 0.0f);
             mat.setFloat("Roughness", 0.15f);
             return mat;
         });
+    }
+
+    private Texture loadGltfTexture(String path) {
+        return textureCache.computeIfAbsent(path, p -> assetManager.loadTexture(new TextureKey(p, false)));
     }
 
     public Material getAccessoryMaterial(String name, ColorRGBA color, float metallic, float roughness) {

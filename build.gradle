@@ -1,0 +1,32 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'com.irontitan'
+version = '1.0.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+}
+
+def jmeVersion = '3.8.1-stable'
+
+dependencies {
+    implementation "org.jmonkeyengine:jme3-core:${jmeVersion}"
+    runtimeOnly "org.jmonkeyengine:jme3-desktop:${jmeVersion}"
+    runtimeOnly "org.jmonkeyengine:jme3-lwjgl3:${jmeVersion}"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(27)
+    }
+}
+
+application {
+    mainClass = 'com.irontitan.jme.IronTitan3DApp'
+    applicationDefaultJvmArgs = [
+        '--enable-native-access=ALL-UNNAMED'
+    ]
+}

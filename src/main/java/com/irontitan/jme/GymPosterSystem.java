@@ -65,14 +65,14 @@ public final class GymPosterSystem {
                         -6.2f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(245, 175, 45)
                 ),
                 new PosterConfig(
-                        "Arnold", "Arnold Schwarzenegger", "THE MIND IS THE LIMIT",
-                        "Textures/Posters/arnold.jfif",
-                        -14.2f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(225, 105, 40)
-                ),
-                new PosterConfig(
                         "CBUM", "Chris Bumstead (CBUM)", "SKINNY BITCH",
                         "Textures/Posters/cbum.jfif",
-                        6.8f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(215, 70, 55)
+                        -14.2f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(215, 70, 55)
+                ),
+                new PosterConfig(
+                        "Arnold", "Arnold Schwarzenegger", "THE MIND IS THE LIMIT",
+                        "Textures/Posters/arnold.jfif",
+                        6.8f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(225, 105, 40)
                 ),
 
                 // WEST WALL (Weights & Cardio)

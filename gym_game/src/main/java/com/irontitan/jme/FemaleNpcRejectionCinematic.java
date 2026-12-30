@@ -20,7 +20,6 @@ import com.jme3.util.BufferUtils;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -28,8 +27,9 @@ import java.nio.ByteBuffer;
 
 /**
  * Interactive funny cinematic encounter:
- * APPROACH -> PLAYER DIALOGUE ("Can I get your Instagram?") -> NPC ANGRY ("STFU!")
- * -> NPC SLAP -> PLAYER FALL -> "Mission failed 💀" -> PLAYER GETS UP -> GAMEPLAY.
+ * APPROACH -> PLAYER DIALOGUE ("Hi! Can i get your instagram?") -> NPC ANGRY ("STFU!!!")
+ * -> NPC SLAP (palm-to-cheek contact + synchronized camera shake & slap sound)
+ * -> PLAYER FALL -> PLAYER ON GROUND -> PLAYER GETS UP -> GAMEPLAY.
  */
 public class FemaleNpcRejectionCinematic {
 
@@ -40,24 +40,25 @@ public class FemaleNpcRejectionCinematic {
         NPC_ANGRY,
         NPC_SLAP,
         PLAYER_FALL,
-        MISSION_FAILED,
+        PLAYER_ON_GROUND,
         PLAYER_GET_UP
     }
 
-    private final Node guiNode;
-    private final int screenW;
-    private final int screenH;
+    private static final float TALK_DISTANCE = 0.62f;
+    private static final float SHAKE_DURATION = 0.16f;
+    private static final float SHAKE_AMPLITUDE = 0.075f;
 
+    private final Node guiNode;
     private final Picture captionBox;
     private final Texture2D playerCaptionTex;
     private final Texture2D npcCaptionTex;
-    private final Texture2D missionFailedTex;
 
     private State state = State.IDLE;
     private float stateTimer = 0f;
     private NpcAgent targetNpc;
     private float npcOriginalYaw = 0f;
-    private boolean slapSoundPlayed = false;
+    private boolean impactTriggered = false;
+    private float cameraShakeTimer = 0f;
 
     private final Vector3f playerStartPos = new Vector3f();
     private final Vector3f playerTalkPos = new Vector3f();
@@ -67,14 +68,11 @@ public class FemaleNpcRejectionCinematic {
 
     public FemaleNpcRejectionCinematic(AssetManager assetManager, Node guiNode, int screenW, int screenH) {
         this.guiNode = guiNode;
-        this.screenW = screenW;
-        this.screenH = screenH;
 
-        this.playerCaptionTex = renderCaptionTexture("YOU", "Can I get your Instagram?", new Color(90, 195, 255));
-        this.npcCaptionTex = renderCaptionTexture("FEMALE NPC", "STFU!", new Color(255, 85, 85));
-        this.missionFailedTex = renderCaptionTexture("", "Mission failed 💀", new Color(255, 210, 75));
+        this.playerCaptionTex = renderCaptionTexture("YOU", "Hi! Can i get your instagram?", new Color(90, 195, 255));
+        this.npcCaptionTex = renderCaptionTexture("FEMALE NPC", "STFU!!!", new Color(255, 85, 85));
 
-        int boxW = 640;
+        int boxW = 660;
         int boxH = 112;
         this.captionBox = new Picture("RejectionCaption");
         this.captionBox.setWidth(boxW);
@@ -97,14 +95,14 @@ public class FemaleNpcRejectionCinematic {
         }
         this.targetNpc = npc;
         this.npcOriginalYaw = npc.getFacingYaw();
-        this.slapSoundPlayed = false;
+        this.impactTriggered = false;
+        this.cameraShakeTimer = 0f;
 
         npc.setPausedForCinematic(true);
 
         Vector3f npcPos = npc.getPosition();
         playerStartPos.set(player.getPosition());
 
-        // Stand 0.95m in front of the NPC along current approach direction
         Vector3f dir = playerStartPos.subtract(npcPos);
         dir.y = 0f;
         if (dir.lengthSquared() < 1e-4f) {
@@ -113,12 +111,13 @@ public class FemaleNpcRejectionCinematic {
             dir.normalizeLocal();
         }
 
-        playerTalkPos.set(npcPos.x + dir.x * 0.92f, 0f, npcPos.z + dir.z * 0.92f);
+        // Position at 0.62m so the female NPC's palm reaches the player's cheek with natural elbow bend
+        playerTalkPos.set(npcPos.x + dir.x * TALK_DISTANCE, 0f, npcPos.z + dir.z * TALK_DISTANCE);
         playerTalkYaw = FastMath.atan2(-dir.x, -dir.z);
         npcTalkYaw = FastMath.atan2(dir.x, dir.z);
 
-        // Fall backwards away from the NPC
-        playerFallPos.set(npcPos.x + dir.x * 1.45f, 0.16f, npcPos.z + dir.z * 1.45f);
+        // Fall backwards/sideways away from the NPC
+        playerFallPos.set(npcPos.x + dir.x * 1.40f, 0.16f, npcPos.z + dir.z * 1.40f);
 
         state = State.APPROACH;
         stateTimer = 0f;
@@ -132,6 +131,10 @@ public class FemaleNpcRejectionCinematic {
         }
 
         stateTimer += tpf;
+        if (cameraShakeTimer > 0f) {
+            cameraShakeTimer = Math.max(0f, cameraShakeTimer - tpf);
+        }
+
         CharacterAnimationController pAnim = playerModel.getAnimController();
         CharacterAnimationController nAnim = targetNpc.getInstance().getAnimController();
         pAnim.setManualPoseMode(true);
@@ -173,24 +176,27 @@ public class FemaleNpcRejectionCinematic {
                 targetNpc.setFacingYaw(npcTalkYaw);
                 applyCasualTalkPose(pAnim, 0f);
                 applyAngryNpcPose(nAnim, stateTimer);
-                if (stateTimer >= 1.25f) {
+                if (stateTimer >= 1.15f) {
                     state = State.NPC_SLAP;
                     stateTimer = 0f;
                 }
             }
             case NPC_SLAP -> {
-                float dur = 0.65f;
+                // 0..0.38 windup, 0.38..0.54 swing to cheek contact, 0.54..0.68 brief hold on cheek, 0.68..1.0 retract
+                float dur = 0.85f;
                 float p = FastMath.clamp(stateTimer / dur, 0f, 1f);
                 playerModel.setRootTransform(playerTalkPos, playerTalkYaw, 0f);
                 targetNpc.setFacingYaw(npcTalkYaw);
 
                 applyNpcSlapPose(nAnim, p);
-                if (p >= 0.60f) {
-                    if (!slapSoundPlayed) {
-                        slapSoundPlayed = true;
-                        SoundFX.playHeavyHit();
+                if (p >= 0.52f) {
+                    // Single synchronized impact event: sound + camera shake + head snap
+                    if (!impactTriggered) {
+                        impactTriggered = true;
+                        cameraShakeTimer = SHAKE_DURATION;
+                        SoundFX.playSlap();
                     }
-                    float hit = (p - 0.60f) / 0.40f;
+                    float hit = FastMath.clamp((p - 0.52f) / 0.26f, 0f, 1f);
                     applyPlayerSlapRecoilPose(pAnim, hit);
                 } else {
                     applyCasualTalkPose(pAnim, 0f);
@@ -209,31 +215,29 @@ public class FemaleNpcRejectionCinematic {
                 float pitch = FastMath.interpolateLinear(t, 0f, -1.46f);
                 playerModel.setRootTransform(pos, playerTalkYaw, pitch);
                 applyPlayerFallPose(pAnim, t);
-                applyAngryNpcPose(nAnim, stateTimer);
+                applyNpcRetractToIdlePose(nAnim, t);
 
                 if (stateTimer >= dur) {
-                    state = State.MISSION_FAILED;
+                    state = State.PLAYER_ON_GROUND;
                     stateTimer = 0f;
                     npcManager.setNpcAngryEyebrows(targetNpc, false);
-                    showCaption(missionFailedTex);
                 }
             }
-            case MISSION_FAILED -> {
+            case PLAYER_ON_GROUND -> {
                 playerModel.setRootTransform(playerFallPos, playerTalkYaw, -1.46f);
                 applyPlayerFallPose(pAnim, 1f);
 
-                // Female NPC turns away casually
-                targetNpc.setFacingYaw(lerpAngle(npcTalkYaw, npcTalkYaw + 2.2f, Math.min(1f, stateTimer * 1.5f)));
+                // Female NPC turns away casually (no Mission failed message)
+                targetNpc.setFacingYaw(lerpAngle(npcTalkYaw, npcTalkYaw + 2.2f, Math.min(1f, stateTimer * 1.6f)));
                 applyNeutralNpcPose(nAnim);
 
-                if (stateTimer >= 2.2f) {
+                if (stateTimer >= 1.6f) {
                     state = State.PLAYER_GET_UP;
                     stateTimer = 0f;
-                    hideCaption();
                 }
             }
             case PLAYER_GET_UP -> {
-                float dur = 1.0f;
+                float dur = 0.95f;
                 float t = smoothStep(stateTimer / dur);
                 Vector3f pos = new Vector3f().interpolateLocal(playerFallPos, playerTalkPos, t);
                 float pitch = FastMath.interpolateLinear(t, -1.46f, 0f);
@@ -248,19 +252,38 @@ public class FemaleNpcRejectionCinematic {
             default -> {}
         }
 
-        // Frame both characters from a clean 3/4 side angle in TPP
-        if (!firstPerson) {
-            Vector3f mid = targetNpc.getPosition().add(playerModel.getNode().getLocalTranslation()).multLocal(0.5f);
-            mid.y = 1.15f;
-            Vector3f between = playerTalkPos.subtract(targetNpc.getPosition());
-            between.y = 0f;
-            if (between.lengthSquared() < 1e-4f) between.set(0f, 0f, 1f);
-            between.normalizeLocal();
-            Vector3f side = new Vector3f(-between.z, 0f, between.x);
-            Vector3f desiredCam = mid.add(side.mult(2.65f)).add(0f, 0.75f, 0f);
-            cam.setLocation(desiredCam);
-            cam.lookAt(mid, Vector3f.UNIT_Y);
+        updateCinematicCamera(cam, playerModel, firstPerson);
+    }
+
+    private void updateCinematicCamera(Camera cam, PlayerModel playerModel, boolean firstPerson) {
+        Vector3f shakeOffset = Vector3f.ZERO;
+        if (cameraShakeTimer > 0f) {
+            float progress = 1f - (cameraShakeTimer / SHAKE_DURATION);
+            float decay = 1f - progress;
+            float jolt = FastMath.sin(progress * FastMath.TWO_PI * 2.5f) * SHAKE_AMPLITUDE * decay;
+            Vector3f right = cam.getLeft().negate();
+            shakeOffset = right.mult(jolt).add(0f, jolt * 0.25f, 0f);
         }
+
+        if (firstPerson) {
+            Vector3f pPos = playerModel.getNode().getLocalTranslation();
+            Vector3f eye = new Vector3f(pPos.x, Math.max(0.32f, 1.60f - (pPos.y * 7.5f)), pPos.z).addLocal(shakeOffset);
+            Vector3f lookAt = targetNpc.getPosition().add(0f, 1.52f, 0f);
+            cam.setLocation(eye);
+            cam.lookAt(lookAt, Vector3f.UNIT_Y);
+            return;
+        }
+
+        Vector3f mid = targetNpc.getPosition().add(playerModel.getNode().getLocalTranslation()).multLocal(0.5f);
+        mid.y = 1.25f;
+        Vector3f between = playerTalkPos.subtract(targetNpc.getPosition());
+        between.y = 0f;
+        if (between.lengthSquared() < 1e-4f) between.set(0f, 0f, 1f);
+        between.normalizeLocal();
+        Vector3f side = new Vector3f(-between.z, 0f, between.x);
+        Vector3f desiredCam = mid.add(side.mult(2.45f)).add(0f, 0.62f, 0f).addLocal(shakeOffset);
+        cam.setLocation(desiredCam);
+        cam.lookAt(mid.add(shakeOffset.mult(0.4f)), Vector3f.UNIT_Y);
     }
 
     private void finishCinematic(PlayerController player, PlayerModel playerModel, NpcManager npcManager) {
@@ -271,6 +294,7 @@ public class FemaleNpcRejectionCinematic {
         targetNpc.setPausedForCinematic(false);
         targetNpc = null;
         state = State.IDLE;
+        cameraShakeTimer = 0f;
         hideCaption();
     }
 
@@ -290,6 +314,8 @@ public class FemaleNpcRejectionCinematic {
         anim.setElbowFlex(BoneSlot.LOWERARM_L, 0.25f);
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, -0.05f, 0f, CharacterAnimationController.ARM_DOWN_Z - 0.08f);
         anim.setElbowFlex(BoneSlot.LOWERARM_R, 0.25f);
+        anim.setFingerCurl(true, 0.10f);
+        anim.setFingerCurl(false, 0.10f);
     }
 
     private void applyAngryNpcPose(CharacterAnimationController anim, float time) {
@@ -304,43 +330,72 @@ public class FemaleNpcRejectionCinematic {
     }
 
     private void applyNpcSlapPose(CharacterAnimationController anim, float p) {
-        // 0..0.42 windup back/out; 0.42..0.72 whip across toward player's cheek; 0.72..1.0 follow-through
+        // 0..0.38 windup, 0.38..0.54 arc to cheek, 0.54..0.68 brief contact hold, 0.68..1.0 retract
         float swingX;
         float abduct;
         float elbow;
         float torsoYaw;
-        if (p < 0.42f) {
-            float t = smoothStep(p / 0.42f);
-            swingX = -0.30f * t;
-            abduct = 0.35f + 0.95f * t;
-            elbow = 0.40f + 1.05f * t;
-            torsoYaw = -0.25f * t;
-        } else if (p < 0.72f) {
-            float t = smoothStep((p - 0.42f) / 0.30f);
-            swingX = -0.30f - 1.15f * t;
-            abduct = 1.30f - 1.05f * t;
-            elbow = 1.45f - 1.05f * t;
-            torsoYaw = -0.25f + 0.65f * t;
+        float wristRoll;
+
+        // Exact cheek-contact target angles (shoulder forward + slightly across to left cheek, elbow naturally bent ~0.58 rad)
+        final float contactSwingX = -1.66f;
+        final float contactAbduct = 0.18f;
+        final float contactElbow = 0.58f;
+        final float contactTorsoYaw = 0.24f;
+
+        if (p < 0.38f) {
+            float t = smoothStep(p / 0.38f);
+            swingX = FastMath.interpolateLinear(t, 0.10f, -0.45f);
+            abduct = FastMath.interpolateLinear(t, 0.42f, 1.32f);
+            elbow = FastMath.interpolateLinear(t, 1.45f, 1.35f);
+            torsoYaw = -0.26f * t;
+            wristRoll = -0.20f * t;
+        } else if (p < 0.54f) {
+            float t = smoothStep((p - 0.38f) / 0.16f);
+            swingX = FastMath.interpolateLinear(t, -0.45f, contactSwingX);
+            abduct = FastMath.interpolateLinear(t, 1.32f, contactAbduct);
+            elbow = FastMath.interpolateLinear(t, 1.35f, contactElbow);
+            torsoYaw = FastMath.interpolateLinear(t, -0.26f, contactTorsoYaw);
+            wristRoll = FastMath.interpolateLinear(t, -0.20f, 0.28f);
+        } else if (p < 0.68f) {
+            // Hold palm briefly on cheek
+            swingX = contactSwingX;
+            abduct = contactAbduct;
+            elbow = contactElbow;
+            torsoYaw = contactTorsoYaw;
+            wristRoll = 0.28f;
         } else {
-            float t = smoothStep((p - 0.72f) / 0.28f);
-            swingX = -1.45f + 0.90f * t;
-            abduct = 0.25f;
-            elbow = 0.40f + 0.60f * t;
-            torsoYaw = 0.40f * (1f - t);
+            float t = smoothStep((p - 0.68f) / 0.32f);
+            swingX = FastMath.interpolateLinear(t, contactSwingX, -0.10f);
+            abduct = FastMath.interpolateLinear(t, contactAbduct, 0.10f);
+            elbow = FastMath.interpolateLinear(t, contactElbow, 0.30f);
+            torsoYaw = FastMath.interpolateLinear(t, contactTorsoYaw, 0f);
+            wristRoll = FastMath.interpolateLinear(t, 0.28f, 0f);
         }
 
-        anim.setBoneCharEuler(BoneSlot.SPINE_02, 0.08f, torsoYaw, 0f);
-        anim.setBoneArmPose(BoneSlot.UPPERARM_L, -0.15f, 0f, -CharacterAnimationController.ARM_DOWN_Z + 0.25f);
+        anim.setBoneCharEuler(BoneSlot.SPINE_02, 0.12f, torsoYaw, 0f);
+        anim.setBoneCharEuler(BoneSlot.CLAVICLE_R, 0f, torsoYaw * 0.4f, 0f);
+        anim.setBoneArmPose(BoneSlot.UPPERARM_L, -0.15f, 0f, -CharacterAnimationController.ARM_DOWN_Z + 0.22f);
         anim.setElbowFlex(BoneSlot.LOWERARM_L, 0.85f);
+
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, swingX, 0.35f, CharacterAnimationController.ARM_DOWN_Z - abduct);
         anim.setElbowFlex(BoneSlot.LOWERARM_R, elbow);
-        anim.setFingerCurl(false, 0.05f); // open slap hand
+        anim.setBoneCharEuler(BoneSlot.HAND_R, -0.10f, 0f, wristRoll);
+        anim.setFingerCurl(false, 0.04f); // open palm for slap
+    }
+
+    private void applyNpcRetractToIdlePose(CharacterAnimationController anim, float t) {
+        anim.setBoneCharEuler(BoneSlot.SPINE_02, 0.05f * (1f - t), 0f, 0f);
+        anim.setBoneArmPose(BoneSlot.UPPERARM_L, -0.05f, 0f, -CharacterAnimationController.ARM_DOWN_Z + 0.08f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_L, 0.25f);
+        anim.setBoneArmPose(BoneSlot.UPPERARM_R, -0.05f, 0f, CharacterAnimationController.ARM_DOWN_Z - 0.08f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_R, 0.28f);
     }
 
     private void applyPlayerSlapRecoilPose(CharacterAnimationController anim, float hit) {
         float h = smoothStep(hit);
-        anim.setBoneCharEuler(BoneSlot.HEAD, -0.18f * h, -0.65f * h, 0.28f * h);
-        anim.setBoneCharEuler(BoneSlot.SPINE_02, -0.22f * h, -0.25f * h, 0.15f * h);
+        anim.setBoneCharEuler(BoneSlot.HEAD, -0.18f * h, -0.72f * h, 0.32f * h);
+        anim.setBoneCharEuler(BoneSlot.SPINE_02, -0.22f * h, -0.28f * h, 0.16f * h);
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, -0.20f, 0f, -CharacterAnimationController.ARM_DOWN_Z + 0.45f * h);
         anim.setElbowFlex(BoneSlot.LOWERARM_L, 0.75f);
         anim.setBoneArmPose(BoneSlot.UPPERARM_R, -0.20f, 0f, CharacterAnimationController.ARM_DOWN_Z - 0.45f * h);
@@ -385,20 +440,12 @@ public class FemaleNpcRejectionCinematic {
         g.setStroke(new BasicStroke(4f));
         g.drawRoundRect(4, 4, w - 8, h - 8, 20, 20);
 
-        if (speaker != null && !speaker.isEmpty()) {
-            g.setFont(new Font("SansSerif", Font.BOLD, 22));
-            g.setColor(accent);
-            g.drawString(speaker, 28, 38);
-            g.setFont(new Font("SansSerif", Font.BOLD, 34));
-            g.setColor(Color.WHITE);
-            g.drawString(text, 28, 88);
-        } else {
-            g.setFont(new Font("SansSerif", Font.BOLD, 44));
-            FontMetrics fm = g.getFontMetrics();
-            int x = (w - fm.stringWidth(text)) / 2;
-            g.setColor(accent);
-            g.drawString(text, x, 84);
-        }
+        g.setFont(new Font("SansSerif", Font.BOLD, 22));
+        g.setColor(accent);
+        g.drawString(speaker, 28, 38);
+        g.setFont(new Font("SansSerif", Font.BOLD, 34));
+        g.setColor(Color.WHITE);
+        g.drawString(text, 28, 88);
         g.dispose();
 
         ByteBuffer buf = BufferUtils.createByteBuffer(w * h * 4);

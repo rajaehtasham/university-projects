@@ -20,6 +20,7 @@ import com.jme3.input.controls.KeyTrigger;
 import com.jme3.input.controls.MouseAxisTrigger;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -70,14 +71,28 @@ public class IronTitan3DApp extends SimpleApplication {
 
     private boolean moveFwd, moveBack, moveLeft, moveRight, sprintHeld;
     private boolean cursorCaptured = true;
-    private static boolean verifyScreenshotsMode = false;
-    private int screenshotStep = 0;
-    private int screenshotWarmupFrames = 0;
+    private static String verifyMode = null;
+    private final java.util.ArrayDeque<ShotStep> shotQueue = new java.util.ArrayDeque<>();
+    private ShotStep activeShot = null;
+    private int activeShotWait = 0;
+    private int verifyWarmupFrames = 0;
+
+    private static final class ShotStep {
+        final String file;
+        final int waitFrames;
+        final Runnable setup;
+
+        ShotStep(String file, int waitFrames, Runnable setup) {
+            this.file = file;
+            this.waitFrames = waitFrames;
+            this.setup = setup;
+        }
+    }
 
     public static void main(String[] args) {
         for (String arg : args) {
-            if ("--verify-screenshots".equals(arg)) {
-                verifyScreenshotsMode = true;
+            if (arg.startsWith("--verify-")) {
+                verifyMode = arg.substring("--verify-".length());
             }
         }
         IronTitan3DApp app = new IronTitan3DApp();
@@ -123,6 +138,9 @@ public class IronTitan3DApp extends SimpleApplication {
                 assetManager, guiNode, settings.getWidth(), settings.getHeight());
         setupInput();
         setCursorCaptured(true);
+        if (verifyMode != null) {
+            planVerification(verifyMode);
+        }
     }
 
     @Override
@@ -149,7 +167,7 @@ public class IronTitan3DApp extends SimpleApplication {
             if (repMsg != null) {
                 setStatus(repMsg);
             }
-            if (!verifyScreenshotsMode) {
+            if (verifyMode == null) {
                 cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
             }
         }
@@ -167,8 +185,8 @@ public class IronTitan3DApp extends SimpleApplication {
         playerModel.updateVisual(playerController, cameraController.isFirstPerson(), exercising || inCinematic, dt);
         npcManager.update(dt, collisionWorld, playerController.getPosition());
 
-        if (verifyScreenshotsMode) {
-            handleVerifyScreenshots();
+        if (verifyMode != null) {
+            runVerifyQueue();
         }
 
         if (statusClearTimer > 0f) {
@@ -451,31 +469,93 @@ public class IronTitan3DApp extends SimpleApplication {
         rootNode.attachChild(gymNode);
     }
 
-    private void handleVerifyScreenshots() {
-        screenshotWarmupFrames++;
-        if (screenshotWarmupFrames < 6) {
+    // ------------------------------------------------------------------
+    // Automated visual verification harness (--verify-<mode> launch argument)
+    // ------------------------------------------------------------------
+    private void addShot(String name, int waitFrames, Runnable setup) {
+        shotQueue.add(new ShotStep(name == null ? null : "build/screenshots/" + name + ".png", waitFrames, setup));
+    }
+
+    private void runVerifyQueue() {
+        verifyWarmupFrames++;
+        if (verifyWarmupFrames < 8) {
             return;
         }
-        if (screenshotStep == 0) {
-            cam.setLocation(new Vector3f(-6.2f, 1.8f, -6.2f));
-            cam.lookAt(new Vector3f(-6.2f, 1.85f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
-            screenshotStep = 1;
-            screenshotWarmupFrames = 0;
-        } else if (screenshotStep == 1) {
-            saveCurrentFrame("build/screenshots/poster_north_close.png");
-            cam.setLocation(new Vector3f(0f, 3.2f, 8.5f));
-            cam.lookAt(new Vector3f(0f, 1.8f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
-            screenshotStep = 2;
-            screenshotWarmupFrames = 0;
-        } else if (screenshotStep == 2) {
-            saveCurrentFrame("build/screenshots/poster_north_far.png");
-            cam.setLocation(new Vector3f(-8.0f, 2.2f, 2.0f));
-            cam.lookAt(new Vector3f(-GYM_WIDTH * 0.5f, 1.8f, 1.5f), Vector3f.UNIT_Y);
-            screenshotStep = 3;
-            screenshotWarmupFrames = 0;
-        } else if (screenshotStep == 3) {
-            saveCurrentFrame("build/screenshots/poster_west_angled.png");
-            stop();
+        if (activeShot == null) {
+            activeShot = shotQueue.poll();
+            if (activeShot == null) {
+                stop();
+                return;
+            }
+            if (activeShot.setup != null) {
+                activeShot.setup.run();
+            }
+            activeShotWait = activeShot.waitFrames;
+        } else if (--activeShotWait <= 0) {
+            if (activeShot.file != null) {
+                saveCurrentFrame(activeShot.file);
+            }
+            activeShot = null;
+        }
+    }
+
+    /** Places the camera on an orbit around a character (az = 0 is the character's front). */
+    private void orbit(Vector3f pos, float yaw, float azimuth, float dist, float camY, float lookY) {
+        float a = yaw + azimuth;
+        cam.setLocation(new Vector3f(pos.x + FastMath.sin(a) * dist, camY, pos.z + FastMath.cos(a) * dist));
+        cam.lookAt(new Vector3f(pos.x, lookY, pos.z), Vector3f.UNIT_Y);
+    }
+
+    private NpcAgent npcById(String id) {
+        for (NpcAgent agent : npcManager.getAgents()) {
+            if (agent.getDefinition().getId().equals(id)) {
+                return agent;
+            }
+        }
+        return null;
+    }
+
+    private void planVerification(String mode) {
+        for (NpcAgent agent : npcManager.getAgents()) {
+            agent.setPausedForCinematic(true);
+        }
+        final Vector3f pPos = playerController.getPosition();
+        final float pYaw = playerController.getFacingYaw();
+
+        switch (mode) {
+            case "posters" -> {
+                addShot("poster_north_close", 6, () -> {
+                    cam.setLocation(new Vector3f(-6.2f, 1.8f, -6.2f));
+                    cam.lookAt(new Vector3f(-6.2f, 1.85f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+                });
+                addShot("poster_north_far", 6, () -> {
+                    cam.setLocation(new Vector3f(0f, 3.2f, 8.5f));
+                    cam.lookAt(new Vector3f(0f, 1.8f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+                });
+            }
+            case "characters" -> {
+                NpcAgent elena = npcById("elena");
+                for (String[] view : new String[][]{{"front", "0"}, {"back", "3.14159"}, {"side", "1.5708"}}) {
+                    final float az = Float.parseFloat(view[1]);
+                    addShot("male_" + view[0], 6, () -> orbit(pPos, pYaw, az, 3.3f, 1.25f, 0.95f));
+                }
+                addShot("male_sprint", 10, () -> {
+                    playerModel.triggerAction(AnimState.SPRINTING, 6f);
+                    orbit(pPos, pYaw, 1.5708f, 3.6f, 1.2f, 0.95f);
+                });
+                addShot("male_flex", 14, () -> {
+                    playerModel.triggerAction(AnimState.FLEXING, 6f);
+                    orbit(pPos, pYaw, 0.5f, 3.3f, 1.25f, 0.95f);
+                });
+                if (elena != null) {
+                    for (String[] view : new String[][]{{"front", "0"}, {"back", "3.14159"}, {"side", "1.5708"}}) {
+                        final float az = Float.parseFloat(view[1]);
+                        addShot("female_" + view[0], 6,
+                                () -> orbit(elena.getPosition(), elena.getFacingYaw(), az, 3.2f, 1.2f, 0.92f));
+                    }
+                }
+            }
+            default -> System.out.println("WARN: unknown verify mode " + mode);
         }
     }
 

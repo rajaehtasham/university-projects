@@ -92,6 +92,10 @@ public class NpcManager {
         return npcRoot;
     }
 
+    public List<NpcAgent> getAgents() {
+        return agents;
+    }
+
     public void update(float tpf, GymCollisionWorld collision, Vector3f playerPos) {
         for (NpcAgent agent : agents) {
             if (agent.pausedForCinematic) {

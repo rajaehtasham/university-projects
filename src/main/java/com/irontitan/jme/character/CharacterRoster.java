@@ -28,10 +28,10 @@ public final class CharacterRoster {
                 HairStyle.SIMPLE_PARTED,
                 false,
                 new ColorRGBA(0.14f, 0.10f, 0.08f, 1f),
-                OutfitStyle.TSHIRT_SHORTS,
+                OutfitStyle.TSHIRT_JOGGERS,
                 new ColorRGBA(0.14f, 0.15f, 0.18f, 1f), // Charcoal Gymshark tee
-                new ColorRGBA(0.10f, 0.11f, 0.13f, 1f), // Black athletic shorts
-                new ColorRGBA(0.86f, 0.24f, 0.18f, 1f), // Red/white gym shoes
+                new ColorRGBA(0.10f, 0.11f, 0.13f, 1f), // Black full-length joggers
+                new ColorRGBA(0.20f, 0.21f, 0.24f, 1f), // Dark/white athletic gym shoes
                 1.00f,
                 Accessory.WRIST_WRAPS
         );

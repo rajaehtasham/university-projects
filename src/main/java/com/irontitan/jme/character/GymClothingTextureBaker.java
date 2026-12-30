@@ -16,7 +16,6 @@ import com.jme3.util.BufferUtils;
 import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Graphics2D;
-import java.awt.Polygon;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -31,7 +30,7 @@ import java.nio.FloatBuffer;
  */
 public final class GymClothingTextureBaker {
 
-    private static final int TEX_SIZE = 512;
+    private static final int TEX_SIZE = 1024;
 
     public static final class BakedTextures {
         public final Texture2D baseColorMap;
@@ -116,25 +115,23 @@ public final class GymClothingTextureBaker {
         FloatBuffer pos = (FloatBuffer) posBuf.getDataReadOnly();
         FloatBuffer uv = (FloatBuffer) uvBuf.getDataReadOnly();
         float[] lumaGrid = snapshotLuminance(baseImg);
+        boolean[] touched = new boolean[TEX_SIZE * TEX_SIZE];
 
-        Graphics2D gBase = baseImg.createGraphics();
-        Graphics2D gRough = roughImg.createGraphics();
-        gBase.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-        gRough.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-
-        float waistY = (bodyType == BodyType.FEMALE) ? 0.92f : 0.95f;
-        float collarY = (bodyType == BodyType.FEMALE) ? 1.41f : 1.46f;
+        float waistY = (bodyType == BodyType.FEMALE) ? 0.94f : 0.97f;
+        float collarY = (bodyType == BodyType.FEMALE) ? 1.42f : 1.47f;
         float sleeveX = switch (style) {
-            case TANK_SHORTS, TANK_JOGGERS, TANK_LEGGINGS -> 0.21f;
-            case TSHIRT_SHORTS, TSHIRT_JOGGERS -> 0.36f;
-            case COMPRESSION_JOGGERS, COMPRESSION_LEGGINGS -> 0.56f;
+            case TANK_SHORTS, TANK_JOGGERS, TANK_LEGGINGS -> 0.195f;
+            case TSHIRT_SHORTS, TSHIRT_JOGGERS -> 0.45f;
+            case COMPRESSION_JOGGERS, COMPRESSION_LEGGINGS -> 0.64f;
         };
         float bottomMinY = switch (style) {
             case TANK_SHORTS, TSHIRT_SHORTS -> 0.50f;
-            case TANK_JOGGERS, COMPRESSION_JOGGERS, TSHIRT_JOGGERS, TANK_LEGGINGS, COMPRESSION_LEGGINGS -> 0.14f;
+            case TANK_JOGGERS, COMPRESSION_JOGGERS, TSHIRT_JOGGERS, TANK_LEGGINGS, COMPRESSION_LEGGINGS -> 0.105f;
         };
-        int topRough = (style == OutfitStyle.COMPRESSION_JOGGERS || style == OutfitStyle.COMPRESSION_LEGGINGS) ? 155 : 215;
-        int bottomRough = (style == OutfitStyle.TANK_LEGGINGS || style == OutfitStyle.COMPRESSION_LEGGINGS) ? 165 : 205;
+        int topRough = (style == OutfitStyle.COMPRESSION_JOGGERS || style == OutfitStyle.COMPRESSION_LEGGINGS
+                || style == OutfitStyle.TANK_SHORTS || style == OutfitStyle.TANK_JOGGERS
+                || style == OutfitStyle.TANK_LEGGINGS) ? 165 : 210;
+        int bottomRough = (style == OutfitStyle.TANK_LEGGINGS || style == OutfitStyle.COMPRESSION_LEGGINGS) ? 165 : 200;
 
         int triCount = idxBuf.size() / 3;
         for (int t = 0; t < triCount; t++) {
@@ -142,71 +139,161 @@ public final class GymClothingTextureBaker {
             int i1 = idxBuf.get(t * 3 + 1);
             int i2 = idxBuf.get(t * 3 + 2);
 
-            float cx = (pos.get(i0 * 3) + pos.get(i1 * 3) + pos.get(i2 * 3)) / 3f;
-            float cy = (pos.get(i0 * 3 + 1) + pos.get(i1 * 3 + 1) + pos.get(i2 * 3 + 1)) / 3f;
-            float cz = (pos.get(i0 * 3 + 2) + pos.get(i1 * 3 + 2) + pos.get(i2 * 3 + 2)) / 3f;
+            float x0 = pos.get(i0 * 3), y0 = pos.get(i0 * 3 + 1), z0 = pos.get(i0 * 3 + 2);
+            float x1 = pos.get(i1 * 3), y1 = pos.get(i1 * 3 + 1), z1 = pos.get(i1 * 3 + 2);
+            float x2 = pos.get(i2 * 3), y2 = pos.get(i2 * 3 + 1), z2 = pos.get(i2 * 3 + 2);
 
-            ColorRGBA chosenColor = null;
-            int chosenRough = 200;
+            float fx0 = toTexFloat(uv.get(i0 * 2));
+            float fy0 = toTexFloat(uv.get(i0 * 2 + 1));
+            float fx1 = toTexFloat(uv.get(i1 * 2));
+            float fy1 = toTexFloat(uv.get(i1 * 2 + 1));
+            float fx2 = toTexFloat(uv.get(i2 * 2));
+            float fy2 = toTexFloat(uv.get(i2 * 2 + 1));
 
-            if (cy < 0.125f) {
-                // Gym shoes (white sole at very bottom, shoe color on upper)
-                chosenColor = (cy < 0.032f) ? new ColorRGBA(0.88f, 0.88f, 0.90f, 1f) : shoeColor;
-                chosenRough = (cy < 0.032f) ? 180 : 115;
-            } else if (cy >= bottomMinY && cy < waistY) {
-                // Waistband accent
-                boolean waistband = (cy >= waistY - 0.045f);
-                boolean logoMark = (cz > 0.03f && cx >= 0.10f && cx <= 0.16f && cy >= 0.65f && cy <= 0.71f);
-                if (waistband) {
-                    chosenColor = bottomColor.mult(0.55f);
-                } else if (logoMark) {
-                    chosenColor = new ColorRGBA(0.90f, 0.92f, 0.94f, 1f);
-                } else {
-                    chosenColor = bottomColor;
-                }
-                chosenRough = bottomRough;
-            } else if (cy >= waistY && cy <= collarY && Math.abs(cx) < sleeveX) {
-                // Exclude neck opening
-                boolean isNeck = (cy > collarY - 0.05f && Math.abs(cx) < 0.085f);
-                if (!isNeck) {
-                    boolean chestEmblem = (cz > 0.03f && cx >= 0.05f && cx <= 0.105f && cy >= 1.24f && cy <= 1.295f);
-                    chosenColor = chestEmblem ? new ColorRGBA(0.92f, 0.94f, 0.96f, 1f) : topColor;
-                    chosenRough = topRough;
-                }
-            }
-
-            if (chosenColor == null) {
+            float denom = (fy1 - fy2) * (fx0 - fx2) + (fx2 - fx1) * (fy0 - fy2);
+            if (Math.abs(denom) < 1e-5f) {
                 continue;
             }
 
-            int[] px = new int[3];
-            int[] py = new int[3];
-            px[0] = toTexX(uv.get(i0 * 2));
-            py[0] = toTexY(uv.get(i0 * 2 + 1));
-            px[1] = toTexX(uv.get(i1 * 2));
-            py[1] = toTexY(uv.get(i1 * 2 + 1));
-            px[2] = toTexX(uv.get(i2 * 2));
-            py[2] = toTexY(uv.get(i2 * 2 + 1));
+            int minX = Math.max(0, (int) Math.floor(Math.min(fx0, Math.min(fx1, fx2))) - 1);
+            int maxX = Math.min(TEX_SIZE - 1, (int) Math.ceil(Math.max(fx0, Math.max(fx1, fx2))) + 1);
+            int minY = Math.max(0, (int) Math.floor(Math.min(fy0, Math.min(fy1, fy2))) - 1);
+            int maxY = Math.min(TEX_SIZE - 1, (int) Math.ceil(Math.max(fy0, Math.max(fy1, fy2))) + 1);
 
-            // Modulate fabric color by underlying muscle/AO shading so anatomy stays crisp
-            int avgX = Math.max(0, Math.min(TEX_SIZE - 1, (px[0] + px[1] + px[2]) / 3));
-            int avgY = Math.max(0, Math.min(TEX_SIZE - 1, (py[0] + py[1] + py[2]) / 3));
-            float muscleShade = 0.72f + 0.34f * lumaGrid[avgY * TEX_SIZE + avgX];
+            for (int py = minY; py <= maxY; py++) {
+                for (int px = minX; px <= maxX; px++) {
+                    float w0 = ((fy1 - fy2) * (px - fx2) + (fx2 - fx1) * (py - fy2)) / denom;
+                    float w1 = ((fy2 - fy0) * (px - fx2) + (fx0 - fx2) * (py - fy2)) / denom;
+                    float w2 = 1.0f - w0 - w1;
+                    if (w0 < -0.04f || w1 < -0.04f || w2 < -0.04f) {
+                        continue;
+                    }
 
-            int r = clampByte((int) (chosenColor.r * 255f * muscleShade));
-            int g = clampByte((int) (chosenColor.g * 255f * muscleShade));
-            int b = clampByte((int) (chosenColor.b * 255f * muscleShade));
+                    float cw0 = Math.max(0f, w0);
+                    float cw1 = Math.max(0f, w1);
+                    float cw2 = Math.max(0f, w2);
+                    float sum = cw0 + cw1 + cw2;
+                    if (sum < 1e-6f) {
+                        continue;
+                    }
+                    cw0 /= sum;
+                    cw1 /= sum;
+                    cw2 /= sum;
 
-            Polygon poly = new Polygon(px, py, 3);
-            gBase.setColor(new Color(r, g, b));
-            gBase.fillPolygon(poly);
+                    float x = cw0 * x0 + cw1 * x1 + cw2 * x2;
+                    float y = cw0 * y0 + cw1 * y1 + cw2 * y2;
+                    float z = cw0 * z0 + cw1 * z1 + cw2 * z2;
 
-            gRough.setColor(new Color(chosenRough, chosenRough, chosenRough));
-            gRough.fillPolygon(poly);
+                    int idx = py * TEX_SIZE + px;
+                    touched[idx] = true;
+
+                    ColorRGBA chosenColor = null;
+                    int chosenRough = 148;
+                    float shadeMul = 1.0f;
+
+                    if (y < 0.115f) {
+                        if (y < 0.016f) {
+                            chosenColor = new ColorRGBA(0.82f, 0.83f, 0.85f, 1f);
+                            chosenRough = 195;
+                        } else if (y >= 0.100f) {
+                            chosenColor = new ColorRGBA(0.14f, 0.15f, 0.17f, 1f);
+                            chosenRough = 165;
+                        } else {
+                            chosenColor = shoeColor;
+                            chosenRough = 122;
+                        }
+                    } else if (y >= bottomMinY && y < waistY) {
+                        chosenColor = bottomColor;
+                        chosenRough = bottomRough;
+                        if (y >= waistY - 0.030f) {
+                            shadeMul = 0.78f;
+                        } else if (y <= bottomMinY + 0.020f) {
+                            shadeMul = 0.86f;
+                        }
+                    } else if (y >= waistY) {
+                        float absX = Math.abs(x);
+                        float neckWidth = 0.082f;
+                        float neckLimitY;
+                        if (absX < neckWidth) {
+                            float tNeck = absX / neckWidth;
+                            if (z > 0.01f) {
+                                neckLimitY = (collarY - 0.055f) + 0.095f * (tNeck * tNeck);
+                            } else {
+                                neckLimitY = (collarY + 0.035f) + 0.045f * (tNeck * tNeck);
+                            }
+                        } else {
+                            neckLimitY = collarY + 0.085f;
+                        }
+                        boolean inNeckHole = absX < neckWidth && y > neckLimitY;
+                        boolean inShoulderCap = absX >= neckWidth && y <= collarY + 0.085f;
+                        boolean inTorsoOrSleeve = (y <= collarY + 0.080f || inShoulderCap) && absX < sleeveX;
+
+                        if (!inNeckHole && inTorsoOrSleeve) {
+                            chosenColor = topColor;
+                            chosenRough = topRough;
+                            if (absX > sleeveX - 0.018f || (absX < neckWidth + 0.012f && y > neckLimitY - 0.014f)) {
+                                shadeMul = 0.85f;
+                            }
+                        }
+                    }
+
+                    if (chosenColor != null) {
+                        float luma = lumaGrid[idx];
+                        float muscleShade = (0.74f + 0.32f * luma) * shadeMul;
+                        int r = clampByte((int) (chosenColor.r * 255f * muscleShade));
+                        int g = clampByte((int) (chosenColor.g * 255f * muscleShade));
+                        int b = clampByte((int) (chosenColor.b * 255f * muscleShade));
+                        baseImg.setRGB(px, py, (0xFF << 24) | (r << 16) | (g << 8) | b);
+                        roughImg.setRGB(px, py, (0xFF << 24) | (chosenRough << 16) | (chosenRough << 8) | chosenRough);
+                    }
+                }
+            }
         }
 
-        gBase.dispose();
-        gRough.dispose();
+        dilateUntouchedSeams(baseImg, roughImg, touched, 3);
+    }
+
+    private static float toTexFloat(float u) {
+        float wrapped = u - (float) Math.floor(u);
+        return Math.max(0f, Math.min(TEX_SIZE - 1f, wrapped * (TEX_SIZE - 1f)));
+    }
+
+    private static void dilateUntouchedSeams(BufferedImage baseImg, BufferedImage roughImg,
+                                             boolean[] touched, int passes) {
+        boolean[] current = touched.clone();
+        int[] baseCopy = new int[TEX_SIZE * TEX_SIZE];
+        int[] roughCopy = new int[TEX_SIZE * TEX_SIZE];
+
+        for (int pass = 0; pass < passes; pass++) {
+            boolean[] next = current.clone();
+            for (int y = 0; y < TEX_SIZE; y++) {
+                for (int x = 0; x < TEX_SIZE; x++) {
+                    int idx = y * TEX_SIZE + x;
+                    baseCopy[idx] = baseImg.getRGB(x, y);
+                    roughCopy[idx] = roughImg.getRGB(x, y);
+                }
+            }
+            for (int y = 1; y < TEX_SIZE - 1; y++) {
+                for (int x = 1; x < TEX_SIZE - 1; x++) {
+                    int idx = y * TEX_SIZE + x;
+                    if (current[idx]) {
+                        continue;
+                    }
+                    int[] neighbors = {
+                            idx - 1, idx + 1, idx - TEX_SIZE, idx + TEX_SIZE
+                    };
+                    for (int nIdx : neighbors) {
+                        if (current[nIdx]) {
+                            baseImg.setRGB(x, y, baseCopy[nIdx]);
+                            roughImg.setRGB(x, y, roughCopy[nIdx]);
+                            next[idx] = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            current = next;
+        }
     }
 
     private static float[] snapshotLuminance(BufferedImage img) {

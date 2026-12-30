@@ -1,0 +1,375 @@
+package com.irontitan.jme;
+
+import com.irontitan.jme.GymEquipmentRegistry.EquipmentStation;
+import com.irontitan.jme.character.CharacterAnimationController.AnimState;
+import com.irontitan.jme.character.CharacterAssetManager;
+import com.irontitan.jme.character.CharacterModelFactory;
+import com.irontitan.jme.character.NpcManager;
+import com.irontitan.jme.character.NpcManager.NpcAgent;
+import com.jme3.app.SimpleApplication;
+import com.jme3.font.BitmapText;
+import com.jme3.input.KeyInput;
+import com.jme3.input.MouseInput;
+import com.jme3.input.controls.ActionListener;
+import com.jme3.input.controls.AnalogListener;
+import com.jme3.input.controls.KeyTrigger;
+import com.jme3.input.controls.MouseAxisTrigger;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.shape.Box;
+import com.jme3.system.AppSettings;
+
+/**
+ * Step 3B: jMonkeyEngine 3D gym with PBR materials, zone lighting, shadows,
+ * post-processing color grading, painted walls with quotes, and Step 3 player/camera.
+ */
+public class IronTitan3DApp extends SimpleApplication {
+
+    // 1800 x 1160 2D world mapped at 50 px = 1 meter -> 36.0m x 23.2m
+    public static final float GYM_WIDTH = 36.0f;
+    public static final float GYM_DEPTH = 23.2f;
+
+    private BitmapText fpsText;
+    private BitmapText statusText;
+    private boolean fpsVisible = true;
+    private float fpsTimer = 0f;
+    private int frameCount = 0;
+    private float statusClearTimer = 0f;
+    private float warmupTimer = 3.0f;
+    private float lowFpsDuration = 0f;
+    private boolean loggedInitialFps = false;
+
+    private GymCollisionWorld collisionWorld;
+    private GymEquipmentRegistry equipmentRegistry;
+    private PlayerController playerController;
+    private CharacterAssetManager characterAssetManager;
+    private PlayerModel playerModel;
+    private NpcManager npcManager;
+    private ThirdPersonCameraController cameraController;
+    private GymVisualPipeline visualPipeline;
+
+    private boolean moveFwd, moveBack, moveLeft, moveRight, sprintHeld;
+    private boolean cursorCaptured = true;
+
+    public static void main(String[] args) {
+        IronTitan3DApp app = new IronTitan3DApp();
+        AppSettings settings = new AppSettings(true);
+        settings.setTitle("Iron Titan Gym 3D");
+        settings.setResolution(1280, 720);
+        // Cap at 60 FPS with VSync/MSAA off to stay cool and smooth
+        settings.setFrameRate(60);
+        settings.setVSync(false);
+        settings.setSamples(0);
+        app.setSettings(settings);
+        app.setShowSettings(false);
+        app.start();
+    }
+
+    @Override
+    public void simpleInitApp() {
+        setDisplayStatView(false);
+        setDisplayFps(false);
+        flyCam.setEnabled(false);
+        viewPort.setBackgroundColor(new ColorRGBA(0.06f, 0.07f, 0.10f, 1.0f));
+        rootNode.setShadowMode(ShadowMode.CastAndReceive);
+
+        buildGymBaseFloor();
+        rootNode.attachChild(new GymZoneBuilder(assetManager).buildAllZones(assetManager));
+
+        collisionWorld = new GymCollisionWorld();
+        equipmentRegistry = new GymEquipmentRegistry();
+        playerController = new PlayerController();
+        characterAssetManager = new CharacterAssetManager(assetManager);
+        CharacterModelFactory characterFactory = new CharacterModelFactory(characterAssetManager);
+        playerModel = new PlayerModel(characterFactory);
+        rootNode.attachChild(playerModel.getNode());
+        npcManager = new NpcManager(characterFactory);
+        rootNode.attachChild(npcManager.getNpcRoot());
+        cameraController = new ThirdPersonCameraController();
+        visualPipeline = new GymVisualPipeline(assetManager, viewPort, rootNode);
+
+        setupHud();
+        setupInput();
+        setCursorCaptured(true);
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        float dt = Math.min(tpf, 0.05f);
+
+        playerController.update(
+                dt,
+                moveFwd, moveBack, moveLeft, moveRight,
+                sprintHeld,
+                cameraController.isFirstPerson(),
+                cameraController.getYaw(),
+                collisionWorld
+        );
+        playerModel.updateVisual(playerController, cameraController.isFirstPerson(), dt);
+        npcManager.update(dt, collisionWorld, playerController.getPosition());
+        cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
+
+        if (statusClearTimer > 0f) {
+            statusClearTimer -= dt;
+            if (statusClearTimer <= 0f && statusText != null) {
+                statusText.setText("");
+            }
+        }
+
+        if (warmupTimer > 0f) {
+            warmupTimer -= dt;
+        }
+
+        frameCount++;
+        fpsTimer += tpf;
+        if (fpsTimer >= 0.25f) {
+            int fps = Math.round(frameCount / fpsTimer);
+            if (!loggedInitialFps && warmupTimer <= 0f) {
+                loggedInitialFps = true;
+                System.out.println("INFO: Measured FPS: " + fps);
+            }
+            if (fpsVisible && fpsText != null) {
+                String qLabel = visualPipeline.isHighQuality() ? "High" : "Low";
+                fpsText.setText("FPS: " + fps + " | Quality [F4]: " + qLabel);
+            }
+            if (warmupTimer <= 0f && visualPipeline.isHighQuality() && fps < 50) {
+                lowFpsDuration += fpsTimer;
+                if (lowFpsDuration >= 2.0f) {
+                    visualPipeline.setHighQuality(false);
+                    setStatus("Auto-switched to Low Quality (F4) to keep FPS >= 50");
+                    lowFpsDuration = 0f;
+                }
+            } else {
+                lowFpsDuration = 0f;
+            }
+            frameCount = 0;
+            fpsTimer = 0f;
+        }
+    }
+
+    private void setupHud() {
+        guiFont = assetManager.loadFont("Interface/Fonts/Default.fnt");
+        fpsText = new BitmapText(guiFont);
+        fpsText.setSize(guiFont.getCharSet().getRenderedSize());
+        fpsText.setColor(ColorRGBA.Green);
+        fpsText.setText("FPS: --");
+        fpsText.setLocalTranslation(12f, settings.getHeight() - 12f, 0f);
+        guiNode.attachChild(fpsText);
+
+        statusText = new BitmapText(guiFont);
+        statusText.setSize(guiFont.getCharSet().getRenderedSize());
+        statusText.setColor(ColorRGBA.Yellow);
+        statusText.setText("TPP Mode | WASD Move | Shift/Space Sprint/Dash | V Switch View | Esc Cursor");
+        statusText.setLocalTranslation(12f, 28f, 0f);
+        guiNode.attachChild(statusText);
+        statusClearTimer = 5.0f;
+    }
+
+    private void setStatus(String msg) {
+        if (statusText != null) {
+            statusText.setText(msg);
+            statusClearTimer = 2.5f;
+        }
+    }
+
+    private void setCursorCaptured(boolean captured) {
+        cursorCaptured = captured;
+        inputManager.setCursorVisible(!captured);
+    }
+
+    private void setupInput() {
+        if (inputManager.hasMapping(SimpleApplication.INPUT_MAPPING_EXIT)) {
+            inputManager.deleteMapping(SimpleApplication.INPUT_MAPPING_EXIT);
+        }
+
+        // Movement & sprint/dash
+        inputManager.addMapping("MoveFwd", new KeyTrigger(KeyInput.KEY_W), new KeyTrigger(KeyInput.KEY_UP));
+        inputManager.addMapping("MoveBack", new KeyTrigger(KeyInput.KEY_S), new KeyTrigger(KeyInput.KEY_DOWN));
+        inputManager.addMapping("MoveLeft", new KeyTrigger(KeyInput.KEY_A), new KeyTrigger(KeyInput.KEY_LEFT));
+        inputManager.addMapping("MoveRight", new KeyTrigger(KeyInput.KEY_D), new KeyTrigger(KeyInput.KEY_RIGHT));
+        inputManager.addMapping("Sprint", new KeyTrigger(KeyInput.KEY_LSHIFT), new KeyTrigger(KeyInput.KEY_RSHIFT));
+        inputManager.addMapping("Dash", new KeyTrigger(KeyInput.KEY_SPACE));
+
+        // Camera & system
+        inputManager.addMapping("ToggleView", new KeyTrigger(KeyInput.KEY_V));
+        inputManager.addMapping("ToggleCursor", new KeyTrigger(KeyInput.KEY_ESCAPE));
+        inputManager.addMapping("ToggleFps", new KeyTrigger(KeyInput.KEY_F3));
+        inputManager.addMapping("ToggleQuality", new KeyTrigger(KeyInput.KEY_F4));
+
+        // Mouse look
+        inputManager.addMapping("LookLeft", new MouseAxisTrigger(MouseInput.AXIS_X, true));
+        inputManager.addMapping("LookRight", new MouseAxisTrigger(MouseInput.AXIS_X, false));
+        inputManager.addMapping("LookUp", new MouseAxisTrigger(MouseInput.AXIS_Y, false));
+        inputManager.addMapping("LookDown", new MouseAxisTrigger(MouseInput.AXIS_Y, true));
+
+        // 2D-mapped action stubs (preserved for Step 4+)
+        inputManager.addMapping("UseEquipment", new KeyTrigger(KeyInput.KEY_E));
+        inputManager.addMapping("Flex", new KeyTrigger(KeyInput.KEY_B));
+        inputManager.addMapping("Talk", new KeyTrigger(KeyInput.KEY_T));
+        inputManager.addMapping("FightLight", new KeyTrigger(KeyInput.KEY_J));
+        inputManager.addMapping("FightHeavy", new KeyTrigger(KeyInput.KEY_K));
+        inputManager.addMapping("FightBlock", new KeyTrigger(KeyInput.KEY_L));
+        inputManager.addMapping("FightSpecial", new KeyTrigger(KeyInput.KEY_U));
+        inputManager.addMapping("ToggleSound", new KeyTrigger(KeyInput.KEY_M));
+        inputManager.addMapping("ToggleGuide", new KeyTrigger(KeyInput.KEY_H));
+
+        inputManager.addListener((ActionListener) (name, isPressed, tpf) -> {
+            switch (name) {
+                case "MoveFwd" -> moveFwd = isPressed;
+                case "MoveBack" -> moveBack = isPressed;
+                case "MoveLeft" -> moveLeft = isPressed;
+                case "MoveRight" -> moveRight = isPressed;
+                case "Sprint" -> sprintHeld = isPressed;
+                case "Dash" -> {
+                    if (isPressed) {
+                        playerController.triggerDash(moveFwd, moveBack, moveLeft, moveRight, cameraController.getYaw());
+                    }
+                }
+                case "ToggleView" -> {
+                    if (isPressed) {
+                        cameraController.toggleFirstPerson();
+                        setStatus(cameraController.isFirstPerson() ? "First-Person View (V)" : "Third-Person View (V)");
+                    }
+                }
+                case "ToggleCursor" -> {
+                    if (isPressed) {
+                        setCursorCaptured(!cursorCaptured);
+                        setStatus(cursorCaptured ? "Cursor Captured" : "Cursor Released (Press Esc to resume)");
+                    }
+                }
+                case "ToggleFps" -> {
+                    if (isPressed) {
+                        fpsVisible = !fpsVisible;
+                        if (fpsVisible) {
+                            guiNode.attachChild(fpsText);
+                        } else {
+                            fpsText.removeFromParent();
+                        }
+                    }
+                }
+                case "ToggleQuality" -> {
+                    if (isPressed) {
+                        boolean high = visualPipeline.toggleQuality();
+                        setStatus("Graphics Quality [F4]: " + (high ? "High" : "Low"));
+                    }
+                }
+                case "UseEquipment" -> {
+                    if (isPressed) {
+                        EquipmentStation station = equipmentRegistry.findNearest(playerController.getPosition());
+                        if (station != null) {
+                            playerController.facePoint(station.getPosition());
+                            playerModel.triggerAction(station.getExerciseAnim(), 2.6f);
+                            setStatus("[E] " + station.getName() + " — " + station.getExerciseAnim().name().replace('_', ' '));
+                        } else {
+                            setStatus("[E] Move closer to gym equipment to exercise.");
+                        }
+                    }
+                }
+                case "Flex" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.FLEXING, 1.5f);
+                        setStatus("[B] Flexing!");
+                    }
+                }
+                case "Talk" -> {
+                    if (isPressed) {
+                        NpcAgent npc = npcManager.findNearestNpc(playerController.getPosition(), 3.2f);
+                        if (npc != null) {
+                            setStatus(npc.getDefinition().getDisplayName() + ": \"" + npc.getDefinition().getDialogueLine() + "\"");
+                        } else {
+                            setStatus("[T] Move closer to a gym member to talk.");
+                        }
+                    }
+                }
+                case "FightLight" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.PUNCHING, 0.55f);
+                        setStatus("[J] Light Punch!");
+                    }
+                }
+                case "FightHeavy" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.KICKING, 0.65f);
+                        setStatus("[K] Heavy Kick!");
+                    }
+                }
+                case "FightBlock" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.BLOCKING, 0.8f);
+                        setStatus("[L] Guard Block!");
+                    }
+                }
+                case "FightSpecial" -> {
+                    if (isPressed) {
+                        playerModel.triggerAction(AnimState.SHOULDER_PRESS, 1.0f);
+                        setStatus("[U] Special Move!");
+                    }
+                }
+                case "ToggleSound" -> { if (isPressed) setStatus("[M] Sound toggle (ready for audio hookup)"); }
+                case "ToggleGuide" -> { if (isPressed) setStatus("WASD Move | Shift/Space Sprint/Dash | V View | E Exercise | B Flex | T Talk | J/K/L Fight | F3/F4"); }
+                default -> {}
+            }
+        }, "MoveFwd", "MoveBack", "MoveLeft", "MoveRight", "Sprint", "Dash",
+                "ToggleView", "ToggleCursor", "ToggleFps", "ToggleQuality",
+                "UseEquipment", "Flex", "Talk", "FightLight", "FightHeavy",
+                "FightBlock", "FightSpecial", "ToggleSound", "ToggleGuide");
+
+        inputManager.addListener((AnalogListener) (name, value, tpf) -> {
+            if (!cursorCaptured) {
+                return;
+            }
+            switch (name) {
+                case "LookLeft" -> cameraController.onMouseLook(-value, 0f);
+                case "LookRight" -> cameraController.onMouseLook(value, 0f);
+                case "LookUp" -> cameraController.onMouseLook(0f, -value);
+                case "LookDown" -> cameraController.onMouseLook(0f, value);
+                default -> {}
+            }
+        }, "LookLeft", "LookRight", "LookUp", "LookDown");
+    }
+
+    private void buildGymBaseFloor() {
+        Node gymNode = new Node("GymBaseFloor");
+
+        float floorThickness = 0.2f;
+        Box floorBox = new Box(GYM_WIDTH / 2f, floorThickness / 2f, GYM_DEPTH / 2f);
+        floorBox.scaleTextureCoordinates(new Vector2f(GYM_WIDTH * 0.5f, GYM_DEPTH * 0.5f));
+        Geometry floorGeo = new Geometry("GymFloor", floorBox);
+        floorGeo.setLocalTranslation(0f, -floorThickness / 2f, 0f);
+        Material floorMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        floorMat.setTexture("BaseColorMap", GymTextureGenerator.createRubberMatTexture());
+        floorMat.setColor("BaseColor", new ColorRGBA(0.75f, 0.78f, 0.84f, 1f));
+        floorMat.setFloat("Metallic", 0.02f);
+        floorMat.setFloat("Roughness", 0.85f);
+        floorGeo.setMaterial(floorMat);
+        floorGeo.setShadowMode(ShadowMode.Receive);
+        gymNode.attachChild(floorGeo);
+
+        // Center walkway accent strip
+        Box walkwayBox = new Box(1.2f, 0.01f, GYM_DEPTH / 2f - 0.8f);
+        Geometry walkwayGeo = new Geometry("CenterWalkway", walkwayBox);
+        walkwayGeo.setLocalTranslation(0f, 0.01f, 0f);
+        Material walkwayMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        walkwayMat.setColor("BaseColor", new ColorRGBA(0.18f, 0.20f, 0.24f, 1f));
+        walkwayMat.setFloat("Metallic", 0.05f);
+        walkwayMat.setFloat("Roughness", 0.70f);
+        walkwayGeo.setMaterial(walkwayMat);
+        walkwayGeo.setShadowMode(ShadowMode.Receive);
+        gymNode.attachChild(walkwayGeo);
+
+        rootNode.attachChild(gymNode);
+    }
+
+    @Override
+    public void destroy() {
+        if (characterAssetManager != null) {
+            characterAssetManager.cleanup();
+        }
+        super.destroy();
+    }
+}

@@ -3,8 +3,11 @@ package com.irontitan.jme;
 import com.jme3.app.SimpleApplication;
 import com.jme3.font.BitmapText;
 import com.jme3.input.KeyInput;
+import com.jme3.input.MouseInput;
 import com.jme3.input.controls.ActionListener;
+import com.jme3.input.controls.AnalogListener;
 import com.jme3.input.controls.KeyTrigger;
+import com.jme3.input.controls.MouseAxisTrigger;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -16,7 +19,8 @@ import com.jme3.scene.shape.Box;
 import com.jme3.system.AppSettings;
 
 /**
- * Step 2: jMonkeyEngine 3D gym environment with 2D-matched zones and low-poly equipment.
+ * Step 3: jMonkeyEngine 3D gym with playable character, PUBG/Free Fire TPP/FPP camera,
+ * collision, and 2D-mapped controls.
  */
 public class IronTitan3DApp extends SimpleApplication {
 
@@ -25,17 +29,27 @@ public class IronTitan3DApp extends SimpleApplication {
     public static final float GYM_DEPTH = 23.2f;
 
     private BitmapText fpsText;
+    private BitmapText statusText;
     private boolean fpsVisible = true;
     private float fpsTimer = 0f;
     private int frameCount = 0;
+    private float statusClearTimer = 0f;
+
+    private GymCollisionWorld collisionWorld;
+    private PlayerController playerController;
+    private PlayerModel playerModel;
+    private ThirdPersonCameraController cameraController;
+
+    private boolean moveFwd, moveBack, moveLeft, moveRight, sprintHeld;
+    private boolean cursorCaptured = true;
 
     public static void main(String[] args) {
         IronTitan3DApp app = new IronTitan3DApp();
         AppSettings settings = new AppSettings(true);
         settings.setTitle("Iron Titan Gym 3D");
         settings.setResolution(1280, 720);
-        // Disable VSync + frame cap + 4x MSAA to prevent 20 FPS throttling on integrated GPUs
-        settings.setFrameRate(-1);
+        // Cap at 60 FPS with VSync/MSAA off to stay cool and smooth
+        settings.setFrameRate(60);
         settings.setVSync(false);
         settings.setSamples(0);
         app.setSettings(settings);
@@ -47,17 +61,46 @@ public class IronTitan3DApp extends SimpleApplication {
     public void simpleInitApp() {
         setDisplayStatView(false);
         setDisplayFps(false);
+        flyCam.setEnabled(false);
         viewPort.setBackgroundColor(new ColorRGBA(0.08f, 0.09f, 0.12f, 1.0f));
 
         setupLighting();
         buildEmptyGymFloor();
         rootNode.attachChild(new GymZoneBuilder(assetManager).buildAllZones(assetManager));
-        setupCamera();
-        setupFpsCounter();
+
+        collisionWorld = new GymCollisionWorld();
+        playerController = new PlayerController();
+        playerModel = new PlayerModel(assetManager);
+        rootNode.attachChild(playerModel.getNode());
+        cameraController = new ThirdPersonCameraController();
+
+        setupHud();
+        setupInput();
+        setCursorCaptured(true);
     }
 
     @Override
     public void simpleUpdate(float tpf) {
+        float dt = Math.min(tpf, 0.05f);
+
+        playerController.update(
+                dt,
+                moveFwd, moveBack, moveLeft, moveRight,
+                sprintHeld,
+                cameraController.isFirstPerson(),
+                cameraController.getYaw(),
+                collisionWorld
+        );
+        playerModel.updateVisual(playerController, cameraController.isFirstPerson());
+        cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
+
+        if (statusClearTimer > 0f) {
+            statusClearTimer -= dt;
+            if (statusClearTimer <= 0f && statusText != null) {
+                statusText.setText("");
+            }
+        }
+
         if (!fpsVisible || fpsText == null) {
             return;
         }
@@ -71,7 +114,7 @@ public class IronTitan3DApp extends SimpleApplication {
         }
     }
 
-    private void setupFpsCounter() {
+    private void setupHud() {
         guiFont = assetManager.loadFont("Interface/Fonts/Default.fnt");
         fpsText = new BitmapText(guiFont);
         fpsText.setSize(guiFont.getCharSet().getRenderedSize());
@@ -80,17 +123,124 @@ public class IronTitan3DApp extends SimpleApplication {
         fpsText.setLocalTranslation(12f, settings.getHeight() - 12f, 0f);
         guiNode.attachChild(fpsText);
 
+        statusText = new BitmapText(guiFont);
+        statusText.setSize(guiFont.getCharSet().getRenderedSize());
+        statusText.setColor(ColorRGBA.Yellow);
+        statusText.setText("TPP Mode | WASD Move | Shift/Space Sprint/Dash | V Switch View | Esc Cursor");
+        statusText.setLocalTranslation(12f, 28f, 0f);
+        guiNode.attachChild(statusText);
+        statusClearTimer = 5.0f;
+    }
+
+    private void setStatus(String msg) {
+        if (statusText != null) {
+            statusText.setText(msg);
+            statusClearTimer = 2.5f;
+        }
+    }
+
+    private void setCursorCaptured(boolean captured) {
+        cursorCaptured = captured;
+        inputManager.setCursorVisible(!captured);
+    }
+
+    private void setupInput() {
+        if (inputManager.hasMapping(SimpleApplication.INPUT_MAPPING_EXIT)) {
+            inputManager.deleteMapping(SimpleApplication.INPUT_MAPPING_EXIT);
+        }
+
+        // Movement & sprint/dash
+        inputManager.addMapping("MoveFwd", new KeyTrigger(KeyInput.KEY_W), new KeyTrigger(KeyInput.KEY_UP));
+        inputManager.addMapping("MoveBack", new KeyTrigger(KeyInput.KEY_S), new KeyTrigger(KeyInput.KEY_DOWN));
+        inputManager.addMapping("MoveLeft", new KeyTrigger(KeyInput.KEY_A), new KeyTrigger(KeyInput.KEY_LEFT));
+        inputManager.addMapping("MoveRight", new KeyTrigger(KeyInput.KEY_D), new KeyTrigger(KeyInput.KEY_RIGHT));
+        inputManager.addMapping("Sprint", new KeyTrigger(KeyInput.KEY_LSHIFT), new KeyTrigger(KeyInput.KEY_RSHIFT));
+        inputManager.addMapping("Dash", new KeyTrigger(KeyInput.KEY_SPACE));
+
+        // Camera & system
+        inputManager.addMapping("ToggleView", new KeyTrigger(KeyInput.KEY_V));
+        inputManager.addMapping("ToggleCursor", new KeyTrigger(KeyInput.KEY_ESCAPE));
         inputManager.addMapping("ToggleFps", new KeyTrigger(KeyInput.KEY_F3));
+
+        // Mouse look
+        inputManager.addMapping("LookLeft", new MouseAxisTrigger(MouseInput.AXIS_X, true));
+        inputManager.addMapping("LookRight", new MouseAxisTrigger(MouseInput.AXIS_X, false));
+        inputManager.addMapping("LookUp", new MouseAxisTrigger(MouseInput.AXIS_Y, false));
+        inputManager.addMapping("LookDown", new MouseAxisTrigger(MouseInput.AXIS_Y, true));
+
+        // 2D-mapped action stubs (preserved for Step 4+)
+        inputManager.addMapping("UseEquipment", new KeyTrigger(KeyInput.KEY_E));
+        inputManager.addMapping("Flex", new KeyTrigger(KeyInput.KEY_B));
+        inputManager.addMapping("Talk", new KeyTrigger(KeyInput.KEY_T));
+        inputManager.addMapping("FightLight", new KeyTrigger(KeyInput.KEY_J));
+        inputManager.addMapping("FightHeavy", new KeyTrigger(KeyInput.KEY_K));
+        inputManager.addMapping("FightBlock", new KeyTrigger(KeyInput.KEY_L));
+        inputManager.addMapping("FightSpecial", new KeyTrigger(KeyInput.KEY_U));
+        inputManager.addMapping("ToggleSound", new KeyTrigger(KeyInput.KEY_M));
+        inputManager.addMapping("ToggleGuide", new KeyTrigger(KeyInput.KEY_H));
+
         inputManager.addListener((ActionListener) (name, isPressed, tpf) -> {
-            if ("ToggleFps".equals(name) && isPressed) {
-                fpsVisible = !fpsVisible;
-                if (fpsVisible) {
-                    guiNode.attachChild(fpsText);
-                } else {
-                    fpsText.removeFromParent();
+            switch (name) {
+                case "MoveFwd" -> moveFwd = isPressed;
+                case "MoveBack" -> moveBack = isPressed;
+                case "MoveLeft" -> moveLeft = isPressed;
+                case "MoveRight" -> moveRight = isPressed;
+                case "Sprint" -> sprintHeld = isPressed;
+                case "Dash" -> {
+                    if (isPressed) {
+                        playerController.triggerDash(moveFwd, moveBack, moveLeft, moveRight, cameraController.getYaw());
+                    }
                 }
+                case "ToggleView" -> {
+                    if (isPressed) {
+                        cameraController.toggleFirstPerson();
+                        setStatus(cameraController.isFirstPerson() ? "First-Person View (V)" : "Third-Person View (V)");
+                    }
+                }
+                case "ToggleCursor" -> {
+                    if (isPressed) {
+                        setCursorCaptured(!cursorCaptured);
+                        setStatus(cursorCaptured ? "Cursor Captured" : "Cursor Released (Press Esc to resume)");
+                    }
+                }
+                case "ToggleFps" -> {
+                    if (isPressed) {
+                        fpsVisible = !fpsVisible;
+                        if (fpsVisible) {
+                            guiNode.attachChild(fpsText);
+                        } else {
+                            fpsText.removeFromParent();
+                        }
+                    }
+                }
+                case "UseEquipment" -> { if (isPressed) setStatus("[E] Equipment interaction (coming in Step 4+)"); }
+                case "Flex" -> { if (isPressed) setStatus("[B] Flex (coming in Step 4+)"); }
+                case "Talk" -> { if (isPressed) setStatus("[T] Talk (coming in Step 4+)"); }
+                case "FightLight" -> { if (isPressed) setStatus("[J] Light Punch (coming in Step 4+)"); }
+                case "FightHeavy" -> { if (isPressed) setStatus("[K] Heavy Strike (coming in Step 4+)"); }
+                case "FightBlock" -> { if (isPressed) setStatus("[L] Block (coming in Step 4+)"); }
+                case "FightSpecial" -> { if (isPressed) setStatus("[U] Special Move (coming in Step 4+)"); }
+                case "ToggleSound" -> { if (isPressed) setStatus("[M] Sound toggle (coming in Step 4+)"); }
+                case "ToggleGuide" -> { if (isPressed) setStatus("[H] Guide (coming in Step 4+)"); }
+                default -> {}
             }
-        }, "ToggleFps");
+        }, "MoveFwd", "MoveBack", "MoveLeft", "MoveRight", "Sprint", "Dash",
+                "ToggleView", "ToggleCursor", "ToggleFps",
+                "UseEquipment", "Flex", "Talk", "FightLight", "FightHeavy",
+                "FightBlock", "FightSpecial", "ToggleSound", "ToggleGuide");
+
+        inputManager.addListener((AnalogListener) (name, value, tpf) -> {
+            if (!cursorCaptured) {
+                return;
+            }
+            switch (name) {
+                case "LookLeft" -> cameraController.onMouseLook(-value, 0f);
+                case "LookRight" -> cameraController.onMouseLook(value, 0f);
+                case "LookUp" -> cameraController.onMouseLook(0f, -value);
+                case "LookDown" -> cameraController.onMouseLook(0f, value);
+                default -> {}
+            }
+        }, "LookLeft", "LookRight", "LookUp", "LookDown");
     }
 
     private void setupLighting() {
@@ -179,12 +329,5 @@ public class IronTitan3DApp extends SimpleApplication {
         mat.setColor("Specular", specular);
         mat.setFloat("Shininess", shininess);
         return mat;
-    }
-
-    private void setupCamera() {
-        cam.setLocation(new Vector3f(0f, 18f, 22f));
-        cam.lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
-        flyCam.setMoveSpeed(18f);
-        flyCam.setDragToRotate(true);
     }
 }

@@ -198,16 +198,18 @@ public class CharacterModelFactory {
     }
 
     private Mesh findMainBodyMesh(Spatial spatial) {
-        final Mesh[] result = new Mesh[1];
+        final Mesh[] bestMesh = new Mesh[1];
+        final int[] bestVerts = {0};
         spatial.depthFirstTraversal(s -> {
-            if (s instanceof Geometry geo && result[0] == null) {
-                String geoName = geo.getName() != null ? geo.getName() : "";
-                if (!geoName.contains("Eye") && !geoName.equals("Face") && !geoName.equals("Face.001")) {
-                    result[0] = geo.getMesh();
+            if (s instanceof Geometry geo && geo.getMesh() != null) {
+                int verts = geo.getMesh().getVertexCount();
+                if (verts > bestVerts[0]) {
+                    bestVerts[0] = verts;
+                    bestMesh[0] = geo.getMesh();
                 }
             }
         });
-        return result[0];
+        return bestMesh[0];
     }
 
     private SkinningControl findSkinningControl(Spatial spatial) {

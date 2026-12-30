@@ -142,8 +142,8 @@ public final class GymPosterSystem {
             group.attachChild(photoGeo);
 
             // Bold high-contrast header plaque above frame (never overlapping the photo)
-            float headerW = Math.max(posterW + 0.45f, 2.25f);
-            float headerH = 0.52f;
+            float headerW = Math.max(posterW + 0.65f, 2.65f);
+            float headerH = 0.64f;
             Texture2D headerTex = GymTextureGenerator.createPosterHeaderTexture(cfg.personalityName, cfg.quote, cfg.accentColor);
             Geometry headerGeo = new Geometry(cfg.id + "_Header", new Quad(headerW, headerH));
             headerGeo.setLocalTranslation(-headerW * 0.5f, posterH * 0.5f + 0.14f, 0.025f);

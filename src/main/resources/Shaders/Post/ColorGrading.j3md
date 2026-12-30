@@ -3,9 +3,10 @@ MaterialDef ColorGrading {
         Int BoundDrawBuffer
         Int NumSamples
         Texture2D Texture
-        Float Contrast : 1.12
-        Float Saturation : 1.16
-        Float VignetteStrength : 0.28
+        Float Exposure : 1.22
+        Float Contrast : 1.04
+        Float Saturation : 1.10
+        Float VignetteStrength : 0.12
     }
 
     Technique {

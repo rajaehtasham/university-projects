@@ -2,6 +2,7 @@ package com.irontitan.jme;
 
 import com.irontitan.audio.SoundFX;
 import com.irontitan.jme.GymEquipmentRegistry.EquipmentStation;
+import com.irontitan.jme.GymVisualPipeline.QualityLevel;
 import com.irontitan.jme.character.CharacterAnimationController.AnimState;
 import com.irontitan.jme.character.CharacterAssetManager;
 import com.irontitan.jme.character.CharacterModelFactory;
@@ -67,8 +68,8 @@ public class IronTitan3DApp extends SimpleApplication {
         IronTitan3DApp app = new IronTitan3DApp();
         AppSettings settings = new AppSettings(true);
         settings.setTitle("Iron Titan Gym 3D");
-        settings.setResolution(1280, 720);
-        // Cap at 60 FPS with VSync/MSAA off to stay cool and smooth
+        // Native 1080p with FXAA anti-aliasing (keeps 60 FPS on integrated GPUs with FilterPostProcessor)
+        settings.setResolution(1920, 1080);
         settings.setFrameRate(60);
         settings.setVSync(false);
         settings.setSamples(0);
@@ -82,7 +83,7 @@ public class IronTitan3DApp extends SimpleApplication {
         setDisplayStatView(false);
         setDisplayFps(false);
         flyCam.setEnabled(false);
-        viewPort.setBackgroundColor(new ColorRGBA(0.06f, 0.07f, 0.10f, 1.0f));
+        viewPort.setBackgroundColor(new ColorRGBA(0.11f, 0.13f, 0.17f, 1.0f));
         rootNode.setShadowMode(ShadowMode.CastAndReceive);
 
         buildGymBaseFloor();
@@ -100,7 +101,7 @@ public class IronTitan3DApp extends SimpleApplication {
         npcManager = new NpcManager(characterFactory);
         rootNode.attachChild(npcManager.getNpcRoot());
         cameraController = new ThirdPersonCameraController();
-        visualPipeline = new GymVisualPipeline(assetManager, viewPort, rootNode);
+        visualPipeline = new GymVisualPipeline(assetManager, viewPort, rootNode, settings.getSamples());
 
         setupHud();
         rejectionCinematic = new FemaleNpcRejectionCinematic(
@@ -169,14 +170,13 @@ public class IronTitan3DApp extends SimpleApplication {
                 System.out.println("INFO: Measured FPS: " + fps);
             }
             if (fpsVisible && fpsText != null) {
-                String qLabel = visualPipeline.isHighQuality() ? "High" : "Low";
-                fpsText.setText("FPS: " + fps + " | Quality [F4]: " + qLabel);
+                fpsText.setText("FPS: " + fps + " | Quality [F4]: " + visualPipeline.getQualityLevel().getLabel());
             }
-            if (warmupTimer <= 0f && visualPipeline.isHighQuality() && fps < 50) {
+            if (warmupTimer <= 0f && visualPipeline.getQualityLevel() == QualityLevel.HIGH && fps < 45) {
                 lowFpsDuration += fpsTimer;
-                if (lowFpsDuration >= 2.0f) {
-                    visualPipeline.setHighQuality(false);
-                    setStatus("Auto-switched to Low Quality (F4) to keep FPS >= 50");
+                if (lowFpsDuration >= 2.5f) {
+                    visualPipeline.setQualityLevel(QualityLevel.MEDIUM);
+                    setStatus("Auto-switched to Medium Quality (F4) for smoother FPS");
                     lowFpsDuration = 0f;
                 }
             } else {
@@ -296,8 +296,8 @@ public class IronTitan3DApp extends SimpleApplication {
                 }
                 case "ToggleQuality" -> {
                     if (isPressed) {
-                        boolean high = visualPipeline.toggleQuality();
-                        setStatus("Graphics Quality [F4]: " + (high ? "High" : "Low"));
+                        QualityLevel next = visualPipeline.cycleQuality();
+                        setStatus("Graphics Quality [F4]: " + next.getLabel());
                     }
                 }
                 case "UseEquipment" -> {
@@ -400,26 +400,29 @@ public class IronTitan3DApp extends SimpleApplication {
 
         float floorThickness = 0.2f;
         Box floorBox = new Box(GYM_WIDTH / 2f, floorThickness / 2f, GYM_DEPTH / 2f);
-        floorBox.scaleTextureCoordinates(new Vector2f(GYM_WIDTH * 0.5f, GYM_DEPTH * 0.5f));
+        floorBox.scaleTextureCoordinates(new Vector2f(GYM_WIDTH * 0.45f, GYM_DEPTH * 0.45f));
         Geometry floorGeo = new Geometry("GymFloor", floorBox);
         floorGeo.setLocalTranslation(0f, -floorThickness / 2f, 0f);
         Material floorMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
         floorMat.setTexture("BaseColorMap", GymTextureGenerator.createRubberMatTexture());
-        floorMat.setColor("BaseColor", new ColorRGBA(0.75f, 0.78f, 0.84f, 1f));
+        floorMat.setTexture("NormalMap", GymTextureGenerator.createFloorTileNormalMap());
+        floorMat.setColor("BaseColor", new ColorRGBA(0.88f, 0.90f, 0.94f, 1f));
         floorMat.setFloat("Metallic", 0.02f);
-        floorMat.setFloat("Roughness", 0.85f);
+        floorMat.setFloat("Roughness", 0.84f);
         floorGeo.setMaterial(floorMat);
         floorGeo.setShadowMode(ShadowMode.Receive);
         gymNode.attachChild(floorGeo);
 
         // Center walkway accent strip
         Box walkwayBox = new Box(1.2f, 0.01f, GYM_DEPTH / 2f - 0.8f);
+        walkwayBox.scaleTextureCoordinates(new Vector2f(1.2f, GYM_DEPTH * 0.45f));
         Geometry walkwayGeo = new Geometry("CenterWalkway", walkwayBox);
         walkwayGeo.setLocalTranslation(0f, 0.01f, 0f);
         Material walkwayMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
-        walkwayMat.setColor("BaseColor", new ColorRGBA(0.18f, 0.20f, 0.24f, 1f));
-        walkwayMat.setFloat("Metallic", 0.05f);
-        walkwayMat.setFloat("Roughness", 0.70f);
+        walkwayMat.setTexture("BaseColorMap", GymTextureGenerator.createInterlockingTileTexture());
+        walkwayMat.setColor("BaseColor", new ColorRGBA(0.70f, 0.74f, 0.80f, 1f));
+        walkwayMat.setFloat("Metallic", 0.04f);
+        walkwayMat.setFloat("Roughness", 0.72f);
         walkwayGeo.setMaterial(walkwayMat);
         walkwayGeo.setShadowMode(ShadowMode.Receive);
         gymNode.attachChild(walkwayGeo);

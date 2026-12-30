@@ -286,7 +286,14 @@ public class GymZoneBuilder {
         addBox(node, "LegB", 0.08f, 0.42f, 0.08f, 0f, 0.21f, -0.45f, darkSteelMat);
         addBox(node, "RackL", 0.07f, 1.05f, 0.07f, -0.48f, 0.525f, -0.45f, darkSteelMat);
         addBox(node, "RackR", 0.07f, 1.05f, 0.07f, 0.48f, 0.525f, -0.45f, darkSteelMat);
-        addCylinderX(node, "Bar", 0.02f, 1.6f, 0f, 1.02f, -0.45f, chromeMat);
+
+        Node barbellGroup = new Node("BarbellGroup");
+        addCylinderX(barbellGroup, "Bar", 0.022f, 1.75f, 0f, 1.02f, -0.45f, chromeMat);
+        addCylinderX(barbellGroup, "PlateL_Outer", 0.19f, 0.055f, -0.70f, 1.02f, -0.45f, rubberMat);
+        addCylinderX(barbellGroup, "PlateL_Inner", 0.15f, 0.045f, -0.63f, 1.02f, -0.45f, redAccentMat);
+        addCylinderX(barbellGroup, "PlateR_Outer", 0.19f, 0.055f, 0.70f, 1.02f, -0.45f, rubberMat);
+        addCylinderX(barbellGroup, "PlateR_Inner", 0.15f, 0.045f, 0.63f, 1.02f, -0.45f, redAccentMat);
+        node.attachChild(barbellGroup);
 
         return node;
     }

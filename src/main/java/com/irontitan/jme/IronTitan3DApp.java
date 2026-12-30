@@ -555,6 +555,30 @@ public class IronTitan3DApp extends SimpleApplication {
                     }
                 }
             }
+            case "bench" -> {
+                float bx = GymZoneBuilder.toWorldX(130);
+                float bz = GymZoneBuilder.toWorldZ(140);
+                Vector3f benchLook = new Vector3f(bx, 0.85f, bz);
+                Vector3f benchCam = new Vector3f(bx + 2.6f, 1.85f, bz + 2.4f);
+
+                addShot("bench_before", 6, () -> {
+                    cam.setLocation(benchCam);
+                    cam.lookAt(benchLook, Vector3f.UNIT_Y);
+                });
+                addShot(null, 2, () -> {
+                    playerController.getPosition().set(bx - 0.85f, 0f, bz + 0.35f);
+                    exerciseManager.handleInteract(playerController, playerModel);
+                });
+                addShot("bench_during", 160, () -> {
+                    cam.setLocation(benchCam);
+                    cam.lookAt(benchLook, Vector3f.UNIT_Y);
+                });
+                addShot(null, 2, () -> exerciseManager.handleInteract(playerController, playerModel));
+                addShot("bench_after", 100, () -> {
+                    cam.setLocation(benchCam);
+                    cam.lookAt(benchLook, Vector3f.UNIT_Y);
+                });
+            }
             default -> System.out.println("WARN: unknown verify mode " + mode);
         }
     }

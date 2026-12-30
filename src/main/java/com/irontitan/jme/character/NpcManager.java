@@ -56,8 +56,10 @@ public class NpcManager {
         for (CharacterDefinition def : CharacterRoster.createNpcRoster()) {
             CharacterInstance inst = factory.createCharacter(def.getId(), def.getAppearance());
             NpcAgent agent = new NpcAgent(def, inst);
+            agent.stateTimer = 0.8f + rng.nextFloat() * 4.5f;
             inst.getRootNode().setLocalTranslation(agent.position);
             inst.getRootNode().setLocalRotation(new Quaternion().fromAngleAxis(agent.facingYaw, Vector3f.UNIT_Y));
+            inst.getAnimController().setPhaseOffset(rng.nextFloat() * FastMath.TWO_PI);
             inst.getAnimController().setLocomotionState(def.getDefaultIdleAnim());
             npcRoot.attachChild(inst.getRootNode());
             agents.add(agent);

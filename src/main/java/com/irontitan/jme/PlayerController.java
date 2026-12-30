@@ -139,6 +139,14 @@ public class PlayerController {
         return facingYaw;
     }
 
+    public void facePoint(Vector3f target) {
+        float dx = target.x - position.x;
+        float dz = target.z - position.z;
+        if (dx * dx + dz * dz > 1e-4f) {
+            this.facingYaw = FastMath.atan2(dx, dz);
+        }
+    }
+
     public float getWalkCycle() {
         return walkCycle;
     }

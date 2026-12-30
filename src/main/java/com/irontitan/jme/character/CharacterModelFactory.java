@@ -63,9 +63,10 @@ public class CharacterModelFactory {
                 appearance.getSkinTone(),
                 appearance.getOutfitTint()
         );
-        Material hairMat = assets.getHairMaterial(appearance.getHairColor());
+        Material hairMat = assets.getHairMaterial(appearance.getHairStyle(), appearance.getHairColor());
+        Material eyeMat = assets.getEyeMaterial();
 
-        applyCharacterMaterials(bodySpatial, bodyMat, hairMat);
+        applyCharacterMaterials(bodySpatial, bodyMat, hairMat, eyeMat);
 
         SkinningControl skinning = findSkinningControl(bodySpatial);
         if (skinning != null) {
@@ -82,7 +83,7 @@ public class CharacterModelFactory {
         return new CharacterInstance(root, animController, skinning);
     }
 
-    private void applyCharacterMaterials(Spatial spatial, Material bodyMat, Material hairMat) {
+    private void applyCharacterMaterials(Spatial spatial, Material bodyMat, Material hairMat, Material eyeMat) {
         spatial.depthFirstTraversal(new SceneGraphVisitor() {
             @Override
             public void visit(Spatial s) {
@@ -94,11 +95,12 @@ public class CharacterModelFactory {
                     if (matName.contains("Hair") || geoName.contains("Eyebrows")) {
                         geo.setMaterial(hairMat);
                         geo.setShadowMode(ShadowMode.Off);
-                    } else if (!matName.contains("Eye") && !geoName.equals("Eyes") && !geoName.equals("Face.001")) {
+                    } else if (matName.contains("Eye") || geoName.equals("Eyes") || geoName.equals("Face.001")) {
+                        geo.setMaterial(eyeMat);
+                        geo.setShadowMode(ShadowMode.Off);
+                    } else {
                         geo.setMaterial(bodyMat);
                         geo.setShadowMode(ShadowMode.Cast);
-                    } else {
-                        geo.setShadowMode(ShadowMode.Off);
                     }
                 }
             }
@@ -160,6 +162,33 @@ public class CharacterModelFactory {
                 Material wrapMat = assets.getAccessoryMaterial("wrap", new ColorRGBA(0.88f, 0.25f, 0.15f, 1f), 0.0f, 0.70f);
                 attachToJoint(skinning, "hand_l", "WrapL", new Box(0.05f, 0.045f, 0.05f), wrapMat);
                 attachToJoint(skinning, "hand_r", "WrapR", new Box(0.05f, 0.045f, 0.05f), wrapMat);
+            }
+            case HEADBAND -> {
+                Node head = skinning.getAttachmentsNode("Head");
+                if (head != null) {
+                    Material bandMat = assets.getAccessoryMaterial("headband", new ColorRGBA(0.16f, 0.72f, 0.68f, 1f), 0.0f, 0.75f);
+                    Geometry band = new Geometry("Headband", new Box(0.095f, 0.025f, 0.105f));
+                    band.setLocalTranslation(0f, 0.10f, 0.01f);
+                    band.setMaterial(bandMat);
+                    band.setShadowMode(ShadowMode.Off);
+                    head.attachChild(band);
+                }
+            }
+            case GYM_CAP -> {
+                Node head = skinning.getAttachmentsNode("Head");
+                if (head != null) {
+                    Material capMat = assets.getAccessoryMaterial("cap", new ColorRGBA(0.14f, 0.18f, 0.26f, 1f), 0.0f, 0.65f);
+                    Geometry crown = new Geometry("CapCrown", new Box(0.095f, 0.045f, 0.105f));
+                    crown.setLocalTranslation(0f, 0.135f, 0.0f);
+                    crown.setMaterial(capMat);
+                    crown.setShadowMode(ShadowMode.Off);
+                    Geometry visor = new Geometry("CapVisor", new Box(0.09f, 0.012f, 0.075f));
+                    visor.setLocalTranslation(0f, 0.105f, 0.11f);
+                    visor.setMaterial(capMat);
+                    visor.setShadowMode(ShadowMode.Off);
+                    head.attachChild(crown);
+                    head.attachChild(visor);
+                }
             }
             default -> {}
         }

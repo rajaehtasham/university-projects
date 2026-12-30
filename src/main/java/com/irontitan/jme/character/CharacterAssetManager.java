@@ -99,17 +99,33 @@ public class CharacterAssetManager {
         });
     }
 
-    public Material getHairMaterial(ColorRGBA hairColor) {
-        String key = Math.round(hairColor.r * 255) + "_"
+    public Material getHairMaterial(HairStyle style, ColorRGBA hairColor) {
+        boolean useHair2 = (style == HairStyle.LONG || style == HairStyle.BUNS || style == HairStyle.BUZZED_FEMALE);
+        String key = (useHair2 ? "H2_" : "H1_")
+                + Math.round(hairColor.r * 255) + "_"
                 + Math.round(hairColor.g * 255) + "_"
                 + Math.round(hairColor.b * 255);
         return hairMaterialCache.computeIfAbsent(key, k -> {
             Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
-            mat.setTexture("BaseColorMap", loadTexture("Models/Hairstyles/T_Hair_1_BaseColor.png"));
-            mat.setTexture("NormalMap", loadTexture("Models/Hairstyles/T_Hair_1_Normal.png"));
+            String baseTex = useHair2 ? "Models/Hairstyles/T_Hair_2_BaseColor.png" : "Models/Hairstyles/T_Hair_1_BaseColor.png";
+            String normTex = useHair2 ? "Models/Hairstyles/T_Hair_2_Normal.png" : "Models/Hairstyles/T_Hair_1_Normal.png";
+            mat.setTexture("BaseColorMap", loadTexture(baseTex));
+            mat.setTexture("NormalMap", loadTexture(normTex));
             mat.setColor("BaseColor", hairColor);
-            mat.setFloat("Metallic", 0.05f);
-            mat.setFloat("Roughness", 0.55f);
+            mat.setFloat("Metallic", 0.04f);
+            mat.setFloat("Roughness", 0.52f);
+            return mat;
+        });
+    }
+
+    public Material getEyeMaterial() {
+        return accessoryMaterialCache.computeIfAbsent("EYE_BROWN", k -> {
+            Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+            mat.setTexture("BaseColorMap", loadTexture("Models/Characters/T_Eye_Brown.png"));
+            mat.setTexture("NormalMap", loadTexture("Models/Characters/T_Eye_Normal.png"));
+            mat.setColor("BaseColor", ColorRGBA.White);
+            mat.setFloat("Metallic", 0.0f);
+            mat.setFloat("Roughness", 0.15f);
             return mat;
         });
     }

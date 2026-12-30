@@ -45,7 +45,9 @@ public class CharacterAppearance {
         NONE,
         LIFTING_BELT,
         BOXING_GLOVES,
-        WRIST_WRAPS
+        WRIST_WRAPS,
+        HEADBAND,
+        GYM_CAP
     }
 
     private final BodyType bodyType;

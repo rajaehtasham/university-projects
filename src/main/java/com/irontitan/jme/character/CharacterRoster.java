@@ -66,10 +66,10 @@ public final class CharacterRoster {
                                 BodyType.FEMALE, SkinTone.LIGHT, HairStyle.BUNS, false,
                                 new ColorRGBA(0.36f, 0.16f, 0.12f, 1f),
                                 new ColorRGBA(0.88f, 1.00f, 0.96f, 1f),
-                                0.98f, Accessory.NONE),
+                                0.98f, Accessory.HEADBAND),
                         GymZoneBuilder.toWorldX(310), GymZoneBuilder.toWorldZ(840), 0.8f,
                         "Treadmills, bikes, and rowers keep your energy regenerating fast.",
-                        AnimState.IDLE
+                        AnimState.IDLE_READY
                 ),
                 // 4. Coach Kai — muscular boxing trainer (Combat zone)
                 new CharacterDefinition(
@@ -141,7 +141,7 @@ public final class CharacterRoster {
                                 1.13f, Accessory.LIFTING_BELT),
                         GymZoneBuilder.toWorldX(900), GymZoneBuilder.toWorldZ(960), FastMath.PI,
                         "I keep the peace in Iron Titan Gym. Only fight fair spars!",
-                        AnimState.IDLE
+                        AnimState.IDLE_ARMS_CROSSED
                 ),
                 // 10. Daniel — average-build beginner (Cardio/Center)
                 new CharacterDefinition(
@@ -150,7 +150,7 @@ public final class CharacterRoster {
                                 BodyType.MALE, SkinTone.MEDIUM, HairStyle.SIMPLE_PARTED, false,
                                 new ColorRGBA(0.18f, 0.14f, 0.12f, 1f),
                                 new ColorRGBA(0.96f, 0.95f, 0.88f, 1f),
-                                0.95f, Accessory.NONE),
+                                0.95f, Accessory.GYM_CAP),
                         GymZoneBuilder.toWorldX(520), GymZoneBuilder.toWorldZ(560), 1.4f,
                         "Trying to stay consistent every day. Form comes before heavy weight!",
                         AnimState.IDLE
@@ -174,10 +174,10 @@ public final class CharacterRoster {
                                 BodyType.FEMALE, SkinTone.MEDIUM, HairStyle.BUZZED_FEMALE, false,
                                 new ColorRGBA(0.68f, 0.54f, 0.28f, 1f),
                                 new ColorRGBA(1.00f, 0.90f, 0.92f, 1f),
-                                0.99f, Accessory.WRIST_WRAPS),
+                                0.99f, Accessory.HEADBAND),
                         GymZoneBuilder.toWorldX(620), GymZoneBuilder.toWorldZ(780), 0.5f,
                         "Hydration and recovery are half the gains!",
-                        AnimState.IDLE
+                        AnimState.IDLE_READY
                 )
         );
     }

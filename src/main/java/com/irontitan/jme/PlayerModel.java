@@ -18,6 +18,7 @@ public class PlayerModel {
 
     private final CharacterInstance instance;
     private final Quaternion rotScratch = new Quaternion();
+    private boolean wasMoving = false;
 
     public PlayerModel(CharacterModelFactory factory) {
         this.instance = factory.createCharacter("Player", CharacterRoster.createPlayerAppearance());
@@ -34,6 +35,10 @@ public class PlayerModel {
         if (!anim.isActionLocked()) {
             if (player.isMoving()) {
                 anim.setLocomotionState(player.isSprinting() ? AnimState.SPRINTING : AnimState.WALKING);
+                wasMoving = true;
+            } else if (wasMoving) {
+                wasMoving = false;
+                anim.triggerTimedAction(AnimState.STOP, 0.16f);
             } else if (player.isTurning()) {
                 anim.setLocomotionState(AnimState.TURNING);
             } else {

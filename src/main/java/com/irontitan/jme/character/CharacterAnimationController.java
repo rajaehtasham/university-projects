@@ -19,14 +19,18 @@ public class CharacterAnimationController {
 
     public enum AnimState {
         IDLE,
+        IDLE_ARMS_CROSSED,
+        IDLE_READY,
         WALKING,
         RUNNING,
         SPRINTING,
         TURNING,
+        STOP,
         FLEXING,
         PUNCHING,
         KICKING,
         BLOCKING,
+        HIT_REACTION,
         BENCH_PRESS,
         SQUAT,
         DEADLIFT,
@@ -112,6 +116,10 @@ public class CharacterAnimationController {
         }
     }
 
+    public void setPhaseOffset(float phaseOffset) {
+        this.phase = phaseOffset;
+    }
+
     public AnimState getCurrentState() {
         return currentState;
     }
@@ -134,12 +142,12 @@ public class CharacterAnimationController {
         }
 
         float speed = switch (currentState) {
-            case IDLE -> 2.0f;
+            case IDLE, IDLE_ARMS_CROSSED, IDLE_READY -> 2.0f;
             case WALKING -> 7.5f;
             case RUNNING -> 11.5f;
             case SPRINTING -> 15.0f;
-            case TURNING -> 6.0f;
-            case PUNCHING, KICKING -> 12.0f;
+            case TURNING, STOP -> 6.0f;
+            case PUNCHING, KICKING, HIT_REACTION -> 12.0f;
             case FLEXING, BLOCKING -> 4.0f;
             case BENCH_PRESS, SQUAT, DEADLIFT, BICEP_CURL, SHOULDER_PRESS -> 3.4f;
         };
@@ -184,6 +192,41 @@ public class CharacterAnimationController {
                 setEuler(BoneSlot.UPPERARM_R, 0f, 0f, -0.08f - s * 0.02f);
                 setEuler(BoneSlot.LOWERARM_L, -0.15f, 0f, 0f);
                 setEuler(BoneSlot.LOWERARM_R, -0.15f, 0f, 0f);
+            }
+            case IDLE_ARMS_CROSSED -> {
+                setEuler(BoneSlot.SPINE_02, s * 0.02f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.45f, 0.35f, 0.15f);
+                setEuler(BoneSlot.LOWERARM_L, -1.35f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_R, -0.45f, -0.35f, -0.15f);
+                setEuler(BoneSlot.LOWERARM_R, -1.35f, 0f, 0f);
+            }
+            case IDLE_READY -> {
+                targetPelvisDrop = 0.05f;
+                setEuler(BoneSlot.SPINE_01, 0.10f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_L, -0.18f, 0f, 0f);
+                setEuler(BoneSlot.CALF_L, 0.20f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_R, -0.18f, 0f, 0f);
+                setEuler(BoneSlot.CALF_R, 0.20f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.45f, 0f, 0.20f);
+                setEuler(BoneSlot.LOWERARM_L, -1.10f + s * 0.06f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_R, -0.45f, 0f, -0.20f);
+                setEuler(BoneSlot.LOWERARM_R, -1.10f + s * 0.06f, 0f, 0f);
+            }
+            case STOP -> {
+                targetPelvisDrop = 0.06f;
+                setEuler(BoneSlot.SPINE_01, -0.06f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_L, -0.15f, 0f, 0f);
+                setEuler(BoneSlot.CALF_L, 0.22f, 0f, 0f);
+                setEuler(BoneSlot.THIGH_R, 0.10f, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, 0.12f, 0f, 0.18f);
+                setEuler(BoneSlot.UPPERARM_R, -0.12f, 0f, -0.18f);
+            }
+            case HIT_REACTION -> {
+                float recoil = Math.max(0f, s);
+                setEuler(BoneSlot.SPINE_02, -0.35f * recoil, 0.18f * recoil, 0f);
+                setEuler(BoneSlot.HEAD, -0.25f * recoil, 0f, 0f);
+                setEuler(BoneSlot.UPPERARM_L, -0.30f, 0f, 0.55f * recoil);
+                setEuler(BoneSlot.UPPERARM_R, -0.30f, 0f, -0.55f * recoil);
             }
             case WALKING -> applyStride(0.45f, 0.50f, 0.05f, s, c);
             case RUNNING -> applyStride(0.75f, 0.90f, 0.14f, s, c);

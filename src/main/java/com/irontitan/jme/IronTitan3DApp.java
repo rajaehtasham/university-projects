@@ -1,5 +1,6 @@
 package com.irontitan.jme;
 
+import com.irontitan.jme.GymEquipmentRegistry.EquipmentStation;
 import com.irontitan.jme.character.CharacterAnimationController.AnimState;
 import com.irontitan.jme.character.CharacterAssetManager;
 import com.irontitan.jme.character.CharacterModelFactory;
@@ -41,8 +42,10 @@ public class IronTitan3DApp extends SimpleApplication {
     private float statusClearTimer = 0f;
     private float warmupTimer = 3.0f;
     private float lowFpsDuration = 0f;
+    private boolean loggedInitialFps = false;
 
     private GymCollisionWorld collisionWorld;
+    private GymEquipmentRegistry equipmentRegistry;
     private PlayerController playerController;
     private CharacterAssetManager characterAssetManager;
     private PlayerModel playerModel;
@@ -79,6 +82,7 @@ public class IronTitan3DApp extends SimpleApplication {
         rootNode.attachChild(new GymZoneBuilder(assetManager).buildAllZones(assetManager));
 
         collisionWorld = new GymCollisionWorld();
+        equipmentRegistry = new GymEquipmentRegistry();
         playerController = new PlayerController();
         characterAssetManager = new CharacterAssetManager(assetManager);
         CharacterModelFactory characterFactory = new CharacterModelFactory(characterAssetManager);
@@ -125,6 +129,10 @@ public class IronTitan3DApp extends SimpleApplication {
         fpsTimer += tpf;
         if (fpsTimer >= 0.25f) {
             int fps = Math.round(frameCount / fpsTimer);
+            if (!loggedInitialFps && warmupTimer <= 0f) {
+                loggedInitialFps = true;
+                System.out.println("INFO: Measured FPS: " + fps);
+            }
             if (fpsVisible && fpsText != null) {
                 String qLabel = visualPipeline.isHighQuality() ? "High" : "Low";
                 fpsText.setText("FPS: " + fps + " | Quality [F4]: " + qLabel);
@@ -252,9 +260,14 @@ public class IronTitan3DApp extends SimpleApplication {
                 }
                 case "UseEquipment" -> {
                     if (isPressed) {
-                        AnimState exAnim = pickZoneExerciseAnim(playerController.getPosition());
-                        playerModel.triggerAction(exAnim, 2.4f);
-                        setStatus("[E] Performing " + exAnim.name().replace('_', ' '));
+                        EquipmentStation station = equipmentRegistry.findNearest(playerController.getPosition());
+                        if (station != null) {
+                            playerController.facePoint(station.getPosition());
+                            playerModel.triggerAction(station.getExerciseAnim(), 2.6f);
+                            setStatus("[E] " + station.getName() + " — " + station.getExerciseAnim().name().replace('_', ' '));
+                        } else {
+                            setStatus("[E] Move closer to gym equipment to exercise.");
+                        }
                     }
                 }
                 case "Flex" -> {
@@ -350,22 +363,6 @@ public class IronTitan3DApp extends SimpleApplication {
         gymNode.attachChild(walkwayGeo);
 
         rootNode.attachChild(gymNode);
-    }
-
-    private AnimState pickZoneExerciseAnim(Vector3f pos) {
-        if (pos.x < -5f && pos.z < 0f) {
-            return (pos.x < -11f) ? AnimState.BENCH_PRESS : AnimState.SQUAT;
-        }
-        if (pos.x >= -5f && pos.z < 0f) {
-            return (pos.x > 6f) ? AnimState.BICEP_CURL : AnimState.SHOULDER_PRESS;
-        }
-        if (pos.x < -5f && pos.z >= 0f) {
-            return AnimState.RUNNING;
-        }
-        if (pos.x >= 6f && pos.z >= 0f) {
-            return AnimState.PUNCHING;
-        }
-        return AnimState.DEADLIFT;
     }
 
     @Override

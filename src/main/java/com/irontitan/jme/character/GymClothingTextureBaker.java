@@ -1,8 +1,9 @@
 package com.irontitan.jme.character;
 
 import com.irontitan.jme.character.CharacterAppearance.BodyType;
-import com.irontitan.jme.character.CharacterAppearance.OutfitStyle;
+import com.irontitan.jme.character.CharacterAppearance.LowerGarment;
 import com.irontitan.jme.character.CharacterAppearance.SkinTone;
+import com.irontitan.jme.character.CharacterAppearance.UpperGarment;
 import com.jme3.math.ColorRGBA;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
@@ -24,13 +25,13 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 
 /**
- * Composites fitted Gymshark-style athletic clothing (tank tops, training tees,
- * compression shirts, shorts, joggers, leggings, gym shoes) and natural skin tones
- * directly onto the character's UV BaseColor and Roughness maps using 3D mesh coordinates.
+ * Calibrates natural, physically plausible human skin BaseColor and Roughness maps
+ * from the Quaternius character textures, and paints dark under-lining onto regions
+ * covered by 3D skinned garments and 3D sneakers so bare skin never flashes through seams.
  */
 public final class GymClothingTextureBaker {
 
-    private static final int TEX_SIZE = 1024;
+    private static final int TEX_SIZE = 512;
 
     public static final class BakedTextures {
         public final Texture2D baseColorMap;
@@ -45,22 +46,24 @@ public final class GymClothingTextureBaker {
     private GymClothingTextureBaker() {
     }
 
-    public static BakedTextures bakeCharacterTextures(Mesh bodyMesh,
-                                                      BodyType bodyType,
-                                                      SkinTone skinTone,
-                                                      OutfitStyle outfitStyle,
-                                                      ColorRGBA topColor,
-                                                      ColorRGBA bottomColor,
-                                                      ColorRGBA shoeColor) {
+    public static BakedTextures bakeCharacterSkinAndUnderlayer(Mesh bodyMesh,
+                                                               BodyType bodyType,
+                                                               SkinTone skinTone) {
         String baseSkinPath = resolveBaseSkinPath(bodyType, skinTone);
-        BufferedImage baseImg = loadAndResizePng(baseSkinPath, TEX_SIZE, TEX_SIZE);
+        String roughSkinPath = (bodyType == BodyType.FEMALE)
+                ? "Models/Characters/T_Superhero_Female_Roughness.png"
+                : "Models/Characters/T_Superhero_Male_Roughness.png";
+
+        BufferedImage baseImg = loadAndResizePng(baseSkinPath, TEX_SIZE, TEX_SIZE, new Color(212, 168, 138));
+        BufferedImage srcRough = loadAndResizePng(roughSkinPath, TEX_SIZE, TEX_SIZE, new Color(152, 152, 152));
         BufferedImage roughImg = new BufferedImage(TEX_SIZE, TEX_SIZE, BufferedImage.TYPE_INT_ARGB);
 
-        // 1. Calibrate natural human skin tone and set base skin roughness (~0.58)
-        applyNaturalSkinCalibration(baseImg, roughImg, bodyType, skinTone);
+        // 1. Calibrate natural human skin tone and authentic skin roughness (no plastic glare, no muddy orange)
+        applyNaturalSkinCalibration(baseImg, srcRough, roughImg, skinTone);
 
-        if (bodyMesh != null && outfitStyle != null) {
-            paintClothingFromMeshUV(baseImg, roughImg, bodyMesh, bodyType, outfitStyle, topColor, bottomColor, shoeColor);
+        // 2. Paint neutral charcoal athletic under-lining on feet/pelvis so no bare underwear or toes ever show
+        if (bodyMesh != null) {
+            paintUnderGarmentLining(baseImg, roughImg, bodyMesh, bodyType);
         }
 
         Texture2D baseTex = toJmeTexture(baseImg, ColorSpace.sRGB);
@@ -70,7 +73,7 @@ public final class GymClothingTextureBaker {
 
     private static String resolveBaseSkinPath(BodyType bodyType, SkinTone skinTone) {
         if (bodyType == BodyType.FEMALE) {
-            return (skinTone == SkinTone.DARK || skinTone == SkinTone.MEDIUM)
+            return (skinTone == SkinTone.DARK)
                     ? "Models/Characters/T_Superhero_Female_Dark_BaseColor.png"
                     : "Models/Characters/T_Superhero_Female_Light_BaseColor.png";
         }
@@ -79,32 +82,41 @@ public final class GymClothingTextureBaker {
                 : "Models/Characters/T_Superhero_Male_Ligh.png";
     }
 
-    private static void applyNaturalSkinCalibration(BufferedImage baseImg, BufferedImage roughImg,
-                                                    BodyType bodyType, SkinTone skinTone) {
-        float rMul = 1.0f, gMul = 1.0f, bMul = 1.0f;
+    private static void applyNaturalSkinCalibration(BufferedImage baseImg,
+                                                    BufferedImage srcRough,
+                                                    BufferedImage outRough,
+                                                    SkinTone skinTone) {
+        // Quaternius *_Light textures already have medium-warm base albedo; calibrate gently per tone
+        float rMul, gMul, bMul;
+        float brightnessLift;
         switch (skinTone) {
-            case LIGHT -> { rMul = 1.04f; gMul = 1.00f; bMul = 0.96f; }
-            case TAN -> { rMul = 0.96f; gMul = 0.86f; bMul = 0.76f; }
-            case MEDIUM -> { rMul = 0.86f; gMul = 0.75f; bMul = 0.65f; }
-            case DARK -> { rMul = 0.95f; gMul = 0.90f; bMul = 0.86f; }
+            case FAIR -> { rMul = 1.12f; gMul = 1.12f; bMul = 1.14f; brightnessLift = 14f; }
+            case LIGHT -> { rMul = 1.08f; gMul = 1.07f; bMul = 1.06f; brightnessLift = 8f; }
+            case TAN -> { rMul = 1.00f; gMul = 0.96f; bMul = 0.91f; brightnessLift = 2f; }
+            case MEDIUM -> { rMul = 0.97f; gMul = 0.93f; bMul = 0.89f; brightnessLift = 0f; }
+            case OLIVE -> { rMul = 0.94f; gMul = 0.92f; bMul = 0.85f; brightnessLift = 0f; }
+            case DARK -> { rMul = 1.05f; gMul = 1.01f; bMul = 0.98f; brightnessLift = 6f; }
+            default -> { rMul = 1.0f; gMul = 1.0f; bMul = 1.0f; brightnessLift = 0f; }
         }
-        int skinRough = 148; // ~0.58 roughness: natural skin without plastic shine
 
         for (int y = 0; y < TEX_SIZE; y++) {
             for (int x = 0; x < TEX_SIZE; x++) {
                 int argb = baseImg.getRGB(x, y);
-                int r = clampByte((int) (((argb >> 16) & 0xFF) * rMul));
-                int g = clampByte((int) (((argb >> 8) & 0xFF) * gMul));
-                int b = clampByte((int) ((argb & 0xFF) * bMul));
+                int r = clampByte((int) (((argb >> 16) & 0xFF) * rMul + brightnessLift));
+                int g = clampByte((int) (((argb >> 8) & 0xFF) * gMul + brightnessLift));
+                int b = clampByte((int) ((argb & 0xFF) * bMul + brightnessLift));
                 baseImg.setRGB(x, y, (0xFF << 24) | (r << 16) | (g << 8) | b);
-                roughImg.setRGB(x, y, (0xFF << 24) | (skinRough << 16) | (skinRough << 8) | skinRough);
+
+                // Blend authentic Quaternius roughness map into realistic human skin range [0.46 .. 0.68]
+                int rawRough = (srcRough.getRGB(x, y) >> 8) & 0xFF;
+                int skinRough = clampByte((int) (118 + (rawRough / 255f) * 56));
+                outRough.setRGB(x, y, (0xFF << 24) | (skinRough << 16) | (skinRough << 8) | skinRough);
             }
         }
     }
 
-    private static void paintClothingFromMeshUV(BufferedImage baseImg, BufferedImage roughImg,
-                                                Mesh mesh, BodyType bodyType, OutfitStyle style,
-                                                ColorRGBA topColor, ColorRGBA bottomColor, ColorRGBA shoeColor) {
+    private static void paintUnderGarmentLining(BufferedImage baseImg, BufferedImage roughImg,
+                                                Mesh mesh, BodyType bodyType) {
         VertexBuffer posBuf = mesh.getBuffer(VertexBuffer.Type.Position);
         VertexBuffer uvBuf = mesh.getBuffer(VertexBuffer.Type.TexCoord);
         IndexBuffer idxBuf = mesh.getIndexBuffer();
@@ -117,21 +129,9 @@ public final class GymClothingTextureBaker {
         float[] lumaGrid = snapshotLuminance(baseImg);
         boolean[] touched = new boolean[TEX_SIZE * TEX_SIZE];
 
-        float waistY = (bodyType == BodyType.FEMALE) ? 0.94f : 0.97f;
-        float collarY = (bodyType == BodyType.FEMALE) ? 1.42f : 1.47f;
-        float sleeveX = switch (style) {
-            case TANK_SHORTS, TANK_JOGGERS, TANK_LEGGINGS -> 0.195f;
-            case TSHIRT_SHORTS, TSHIRT_JOGGERS -> 0.45f;
-            case COMPRESSION_JOGGERS, COMPRESSION_LEGGINGS -> 0.64f;
-        };
-        float bottomMinY = switch (style) {
-            case TANK_SHORTS, TSHIRT_SHORTS -> 0.50f;
-            case TANK_JOGGERS, COMPRESSION_JOGGERS, TSHIRT_JOGGERS, TANK_LEGGINGS, COMPRESSION_LEGGINGS -> 0.105f;
-        };
-        int topRough = (style == OutfitStyle.COMPRESSION_JOGGERS || style == OutfitStyle.COMPRESSION_LEGGINGS
-                || style == OutfitStyle.TANK_SHORTS || style == OutfitStyle.TANK_JOGGERS
-                || style == OutfitStyle.TANK_LEGGINGS) ? 165 : 210;
-        int bottomRough = (style == OutfitStyle.TANK_LEGGINGS || style == OutfitStyle.COMPRESSION_LEGGINGS) ? 165 : 200;
+        boolean isFemale = (bodyType == BodyType.FEMALE);
+        float collarY = isFemale ? 1.30f : 1.36f;
+        ColorRGBA darkLining = new ColorRGBA(0.11f, 0.12f, 0.14f, 1f);
 
         int triCount = idxBuf.size() / 3;
         for (int t = 0; t < triCount; t++) {
@@ -168,89 +168,35 @@ public final class GymClothingTextureBaker {
                     if (w0 < -0.04f || w1 < -0.04f || w2 < -0.04f) {
                         continue;
                     }
-
-                    float cw0 = Math.max(0f, w0);
-                    float cw1 = Math.max(0f, w1);
-                    float cw2 = Math.max(0f, w2);
+                    float cw0 = Math.max(0f, w0), cw1 = Math.max(0f, w1), cw2 = Math.max(0f, w2);
                     float sum = cw0 + cw1 + cw2;
                     if (sum < 1e-6f) {
                         continue;
                     }
-                    cw0 /= sum;
-                    cw1 /= sum;
-                    cw2 /= sum;
+                    cw0 /= sum; cw1 /= sum; cw2 /= sum;
 
                     float x = cw0 * x0 + cw1 * x1 + cw2 * x2;
                     float y = cw0 * y0 + cw1 * y1 + cw2 * y2;
-                    float z = cw0 * z0 + cw1 * z1 + cw2 * z2;
 
                     int idx = py * TEX_SIZE + px;
                     touched[idx] = true;
 
-                    ColorRGBA chosenColor = null;
-                    int chosenRough = 148;
-                    float shadeMul = 1.0f;
-
-                    if (y < 0.115f) {
-                        if (y < 0.016f) {
-                            chosenColor = new ColorRGBA(0.82f, 0.83f, 0.85f, 1f);
-                            chosenRough = 195;
-                        } else if (y >= 0.100f) {
-                            chosenColor = new ColorRGBA(0.14f, 0.15f, 0.17f, 1f);
-                            chosenRough = 165;
-                        } else {
-                            chosenColor = shoeColor;
-                            chosenRough = 122;
-                        }
-                    } else if (y >= bottomMinY && y < waistY) {
-                        chosenColor = bottomColor;
-                        chosenRough = bottomRough;
-                        if (y >= waistY - 0.030f) {
-                            shadeMul = 0.78f;
-                        } else if (y <= bottomMinY + 0.020f) {
-                            shadeMul = 0.86f;
-                        }
-                    } else if (y >= waistY) {
-                        float absX = Math.abs(x);
-                        float neckWidth = 0.082f;
-                        float neckLimitY;
-                        if (absX < neckWidth) {
-                            float tNeck = absX / neckWidth;
-                            if (z > 0.01f) {
-                                neckLimitY = (collarY - 0.055f) + 0.095f * (tNeck * tNeck);
-                            } else {
-                                neckLimitY = (collarY + 0.035f) + 0.045f * (tNeck * tNeck);
-                            }
-                        } else {
-                            neckLimitY = collarY + 0.085f;
-                        }
-                        boolean inNeckHole = absX < neckWidth && y > neckLimitY;
-                        boolean inShoulderCap = absX >= neckWidth && y <= collarY + 0.085f;
-                        boolean inTorsoOrSleeve = (y <= collarY + 0.080f || inShoulderCap) && absX < sleeveX;
-
-                        if (!inNeckHole && inTorsoOrSleeve) {
-                            chosenColor = topColor;
-                            chosenRough = topRough;
-                            if (absX > sleeveX - 0.018f || (absX < neckWidth + 0.012f && y > neckLimitY - 0.014f)) {
-                                shadeMul = 0.85f;
-                            }
-                        }
-                    }
-
-                    if (chosenColor != null) {
-                        float luma = lumaGrid[idx];
-                        float muscleShade = (0.74f + 0.32f * luma) * shadeMul;
-                        int r = clampByte((int) (chosenColor.r * 255f * muscleShade));
-                        int g = clampByte((int) (chosenColor.g * 255f * muscleShade));
-                        int b = clampByte((int) (chosenColor.b * 255f * muscleShade));
+                    // Cover feet inside sneakers + core torso/pelvis under 3D garments with dark matte under-layer
+                    boolean coveredFoot = (y < 0.098f);
+                    boolean coveredCore = (y >= 0.54f && y <= collarY && Math.abs(x) < 0.165f);
+                    if (coveredFoot || coveredCore) {
+                        float shade = 0.65f + 0.25f * lumaGrid[idx];
+                        int r = clampByte((int) (darkLining.r * 255f * shade));
+                        int g = clampByte((int) (darkLining.g * 255f * shade));
+                        int b = clampByte((int) (darkLining.b * 255f * shade));
                         baseImg.setRGB(px, py, (0xFF << 24) | (r << 16) | (g << 8) | b);
-                        roughImg.setRGB(px, py, (0xFF << 24) | (chosenRough << 16) | (chosenRough << 8) | chosenRough);
+                        roughImg.setRGB(px, py, (0xFF << 24) | (218 << 16) | (218 << 8) | 218);
                     }
                 }
             }
         }
 
-        dilateUntouchedSeams(baseImg, roughImg, touched, 3);
+        dilateUntouchedSeams(baseImg, roughImg, touched, 2);
     }
 
     private static float toTexFloat(float u) {
@@ -279,9 +225,7 @@ public final class GymClothingTextureBaker {
                     if (current[idx]) {
                         continue;
                     }
-                    int[] neighbors = {
-                            idx - 1, idx + 1, idx - TEX_SIZE, idx + TEX_SIZE
-                    };
+                    int[] neighbors = {idx - 1, idx + 1, idx - TEX_SIZE, idx + TEX_SIZE};
                     for (int nIdx : neighbors) {
                         if (current[nIdx]) {
                             baseImg.setRGB(x, y, baseCopy[nIdx]);
@@ -310,17 +254,7 @@ public final class GymClothingTextureBaker {
         return luma;
     }
 
-    private static int toTexX(float u) {
-        float wrapped = u - (float) Math.floor(u);
-        return Math.max(0, Math.min(TEX_SIZE - 1, Math.round(wrapped * (TEX_SIZE - 1))));
-    }
-
-    private static int toTexY(float v) {
-        float wrapped = v - (float) Math.floor(v);
-        return Math.max(0, Math.min(TEX_SIZE - 1, Math.round(wrapped * (TEX_SIZE - 1))));
-    }
-
-    private static BufferedImage loadAndResizePng(String resourcePath, int w, int h) {
+    private static BufferedImage loadAndResizePng(String resourcePath, int w, int h, Color fallbackColor) {
         try (InputStream in = GymClothingTextureBaker.class.getClassLoader().getResourceAsStream(resourcePath)) {
             if (in != null) {
                 BufferedImage src = ImageIO.read(in);
@@ -337,7 +271,7 @@ public final class GymClothingTextureBaker {
         }
         BufferedImage fallback = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = fallback.createGraphics();
-        g.setColor(new Color(205, 160, 130));
+        g.setColor(fallbackColor);
         g.fillRect(0, 0, w, h);
         g.dispose();
         return fallback;
@@ -347,7 +281,7 @@ public final class GymClothingTextureBaker {
         int w = img.getWidth();
         int h = img.getHeight();
         ByteBuffer buf = BufferUtils.createByteBuffer(w * h * 4);
-        // GltfLoader uses flipY=false (v=0 at top of PNG), so write rows top-to-bottom
+        // GltfLoader uses flipY=false (v=0 at top of PNG)
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int argb = img.getRGB(x, y);
@@ -361,6 +295,7 @@ public final class GymClothingTextureBaker {
         Texture2D tex = new Texture2D(new Image(Image.Format.RGBA8, w, h, buf, null, colorSpace));
         tex.setMagFilter(Texture.MagFilter.Bilinear);
         tex.setMinFilter(Texture.MinFilter.Trilinear);
+        tex.setAnisotropicFilter(4);
         return tex;
     }
 

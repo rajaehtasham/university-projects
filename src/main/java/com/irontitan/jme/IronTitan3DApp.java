@@ -113,6 +113,7 @@ public class IronTitan3DApp extends SimpleApplication {
         setDisplayStatView(false);
         setDisplayFps(false);
         flyCam.setEnabled(false);
+        cam.setFrustumPerspective(45f, (float) cam.getWidth() / cam.getHeight(), 0.12f, 160f);
         viewPort.setBackgroundColor(new ColorRGBA(0.11f, 0.13f, 0.17f, 1.0f));
         rootNode.setShadowMode(ShadowMode.CastAndReceive);
 
@@ -578,6 +579,49 @@ public class IronTitan3DApp extends SimpleApplication {
                     cam.setLocation(benchCam);
                     cam.lookAt(benchLook, Vector3f.UNIT_Y);
                 });
+            }
+            case "overhaul" -> {
+                NpcAgent elena = npcById("elena");
+                NpcAgent mia = npcById("mia");
+                // Male full-body 360 views (idle)
+                addShot("overhaul_male_front", 8, () -> orbit(pPos, pYaw, 0f, 3.1f, 1.15f, 0.92f));
+                addShot("overhaul_male_back", 6, () -> orbit(pPos, pYaw, FastMath.PI, 3.1f, 1.15f, 0.92f));
+                addShot("overhaul_male_side", 6, () -> orbit(pPos, pYaw, FastMath.HALF_PI, 3.1f, 1.15f, 0.92f));
+                // Male face, hair & tracksuit collar close-up
+                addShot("overhaul_male_face_hair", 6, () -> {
+                    cam.setFrustumPerspective(45f, (float) cam.getWidth() / cam.getHeight(), 0.12f, 160f);
+                    orbit(pPos, pYaw, 0.25f, 1.35f, 1.66f, 1.56f);
+                });
+                // Male 3D sneakers & trouser cuffs close-up
+                addShot("overhaul_male_shoes", 6, () -> orbit(pPos, pYaw, 0.65f, 1.15f, 0.30f, 0.11f));
+                // Male walking & sprinting animations
+                addShot("overhaul_male_walk", 16, () -> {
+                    playerModel.triggerAction(AnimState.WALKING, 6f);
+                    orbit(pPos, pYaw, 1.15f, 3.3f, 1.12f, 0.90f);
+                });
+                addShot("overhaul_male_sprint", 16, () -> {
+                    playerModel.triggerAction(AnimState.SPRINTING, 6f);
+                    orbit(pPos, pYaw, 1.50f, 3.5f, 1.12f, 0.90f);
+                });
+
+                if (elena != null) {
+                    Vector3f ePos = elena.getPosition();
+                    float eYaw = elena.getFacingYaw();
+                    addShot("overhaul_female_front", 6, () -> orbit(ePos, eYaw, 0f, 3.0f, 1.12f, 0.90f));
+                    addShot("overhaul_female_back", 6, () -> orbit(ePos, eYaw, FastMath.PI, 3.0f, 1.12f, 0.90f));
+                    addShot("overhaul_female_side", 6, () -> orbit(ePos, eYaw, FastMath.HALF_PI, 3.0f, 1.12f, 0.90f));
+                    // Female face, hairline & ponytail close-up
+                    addShot("overhaul_female_face_hair", 6, () -> orbit(ePos, eYaw, 0.28f, 1.25f, 1.60f, 1.54f));
+                    // Female top/back scalp coverage check (high camera angle)
+                    addShot("overhaul_female_scalp_top", 6, () -> orbit(ePos, eYaw, 2.55f, 1.25f, 2.05f, 1.62f));
+                    // Female sneakers & legging cuffs close-up
+                    addShot("overhaul_female_shoes", 6, () -> orbit(ePos, eYaw, 0.65f, 1.10f, 0.28f, 0.11f));
+                }
+                if (mia != null) {
+                    Vector3f mPos = mia.getPosition();
+                    float mYaw = mia.getFacingYaw();
+                    addShot("overhaul_mia_front", 6, () -> orbit(mPos, mYaw, 0.22f, 2.8f, 1.15f, 0.92f));
+                }
             }
             default -> System.out.println("WARN: unknown verify mode " + mode);
         }

@@ -8,6 +8,7 @@
 venv/
 env/
 ENV/
+!gym_game/src/main/java/com/irontitan/jme/env/
 
 # Python caches and build artifacts
 __pycache__/

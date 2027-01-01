@@ -1,0 +1,19 @@
+MaterialDef PlanarMirror {
+    MaterialParameters {
+        Texture2D ReflectionMap
+        Matrix4 MirrorViewProj
+        Color MirrorTint : 0.90 0.94 0.96 1.0
+        Float Reflectivity : 0.88
+    }
+
+    Technique {
+        VertexShader   GLSL300 GLSL150 GLSL100: Shaders/Gym/PlanarMirror.vert
+        FragmentShader GLSL300 GLSL150 GLSL100: Shaders/Gym/PlanarMirror.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+        }
+    }
+}

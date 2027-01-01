@@ -47,7 +47,9 @@ public class BenchPressController implements ExerciseController {
         this.lieRootPos.set(sPos.x, 0.56f, sPos.z + 1.32f);
         this.exitPoint.set(sPos.x - 0.90f, 0f, sPos.z + 0.35f);
 
-        this.rackedBar = stationNode != null ? stationNode.getChild("Bar") : null;
+        this.rackedBar = stationNode != null
+                ? (stationNode.getChild("BarbellGroup") != null ? stationNode.getChild("BarbellGroup") : stationNode.getChild("Bar"))
+                : null;
         if (props.getActiveBarbell().getParent() != worldRoot) {
             worldRoot.attachChild(props.getActiveBarbell());
         }

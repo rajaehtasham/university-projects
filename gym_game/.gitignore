@@ -1,28 +1,62 @@
-# Compiled class files
+# Compiled & build outputs
 out/
 build/
 bin/
+target/
 *.class
+*.jar
+*.war
+*.ear
 sources.txt
-
-# Raw extracted asset pack (runtime assets live in src/main/resources/Models/)
-Universal Base Characters\[Standard\]/
 
 # Gradle
 .gradle/
 gradle-app.setting
+.gradletasknamecache
 !gradle/wrapper/gradle-wrapper.jar
 
-# IDE
+# Raw extracted asset pack (runtime assets live in src/main/resources/Models/)
+Universal Base Characters\[Standard\]/
+
+# Unused / duplicate binary assets
+src/main/resources/Models/Characters/*_png.png
+src/main/resources/Models/Hairstyles/Eyebrows_*
+src/main/resources/Textures/Posters/ronie.jfif
+
+# Runtime logs, crash dumps, native extracts & screenshots
+*.log
+hs_err_pid*.log
+replay_pid*.log
+*.hprof
+*.dll
+*.so
+*.dylib
+screenshots/
+captures/
+
+# Temp & backup files
+*.tmp
+*.bak
+*.swp
+*~
+
+# IDE & editor files
 .idea/
 *.iml
+*.iws
+*.ipr
 .vscode/
 .settings/
 .classpath
 .project
+.factorypath
+.nb-gradle/
 
-# OS / Saves
+# OS & game saves
 .DS_Store
 Thumbs.db
+Desktop.ini
+ehthumbs.db
 *.sav
 irontitan_save.dat
+irontitan_save.properties

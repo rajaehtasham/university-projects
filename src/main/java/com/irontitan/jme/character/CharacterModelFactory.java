@@ -8,6 +8,8 @@ import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -16,13 +18,14 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitor;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Sphere;
 
 /**
  * Modular factory that builds independent, GPU-skinned 3D human characters with
- * layered 3D clothing meshes (tracksuits, athletic tops, leggings/trousers),
- * sculpted 3D sneakers, detailed hairstyles, and physically calibrated PBR materials.
+ * tailored precision-clipped 3D clothing meshes, sculpted 3D sneakers, natural combed
+ * hair & eyebrows, lifelike multi-iris eyes, detailed lifting belts, and full PBR shading.
  */
 public class CharacterModelFactory {
 
@@ -75,7 +78,8 @@ public class CharacterModelFactory {
                 appearance.getShoeColor()
         );
         Material hairMat = assets.getHairMaterial(appearance.getHairStyle(), appearance.getHairColor());
-        Material eyeMat = assets.getEyeMaterial();
+        Material eyebrowMat = assets.getEyebrowMaterial(appearance.getHairColor());
+        Material eyeMat = assets.getEyeMaterial(name);
 
         // Replace main body geometry with foot-tucked mesh so bare toes never clip through 3D sneakers
         Geometry mainBodyGeo = findMainBodyGeometry(bodySpatial);
@@ -86,11 +90,11 @@ public class CharacterModelFactory {
             }
         }
 
-        applyCharacterMaterials(bodySpatial, bodyMat, hairMat, eyeMat);
+        applyCharacterMaterials(bodySpatial, bodyMat, eyebrowMat, eyeMat);
 
         SkinningControl skinning = findSkinningControl(bodySpatial);
         if (skinning != null) {
-            // Attach real GPU-skinned 3D upper & lower garments to the exact same Armature parent node
+            // Attach precision-clipped GPU-skinned 3D upper & lower garments to the exact same Armature parent node
             Node garmentHost = (mainBodyGeo != null && mainBodyGeo.getParent() != null)
                     ? mainBodyGeo.getParent()
                     : (skinning.getSpatial() instanceof Node n ? n : null);
@@ -109,7 +113,6 @@ public class CharacterModelFactory {
             attachAccessories(skinning, appearance);
         }
 
-        bodySpatial.setShadowMode(ShadowMode.Cast);
         root.attachChild(bodySpatial);
 
         CharacterAnimationController animController = new CharacterAnimationController(skinning);
@@ -174,7 +177,7 @@ public class CharacterModelFactory {
         footAttach.attachChild(sneaker);
     }
 
-    private void applyCharacterMaterials(Spatial spatial, Material bodyMat, Material hairMat, Material eyeMat) {
+    private void applyCharacterMaterials(Spatial spatial, Material bodyMat, Material eyebrowMat, Material eyeMat) {
         spatial.depthFirstTraversal(new SceneGraphVisitor() {
             @Override
             public void visit(Spatial s) {
@@ -184,7 +187,7 @@ public class CharacterModelFactory {
                             : "";
                     String geoName = geo.getName() != null ? geo.getName() : "";
                     if (matName.contains("Hair") || geoName.contains("Eyebrows") || geoName.equals("Face")) {
-                        geo.setMaterial(hairMat);
+                        geo.setMaterial(eyebrowMat);
                         geo.setShadowMode(ShadowMode.Off);
                     } else if (matName.contains("Eye") || geoName.equals("Eyes") || geoName.equals("Face.001")) {
                         geo.setMaterial(eyeMat);
@@ -211,7 +214,7 @@ public class CharacterModelFactory {
 
         HairStyle style = appearance.getHairStyle();
         if (style == HairStyle.ATHLETIC_PONYTAIL) {
-            Material tieMat = assets.getAccessoryMaterial("hairtie", appearance.getTopAccentColor(), 0.0f, 0.72f);
+            Material tieMat = assets.getAccessoryMaterial("hairtie", appearance.getTopAccentColor(), 0.02f, 0.78f);
             Mesh headSource = assets.getOriginalBodyMesh(appearance.getBodyType());
             Node ponytail = HairMeshBuilder.buildAthleticPonytail(headSource, hairMat, tieMat);
             ponytail.setLocalTransform(invHeadRest);
@@ -225,7 +228,7 @@ public class CharacterModelFactory {
                 if (hairOffsetY != 0f) {
                     hair.move(0f, hairOffsetY, 0f);
                 }
-                hair.setShadowMode(ShadowMode.Off);
+                hair.setShadowMode(ShadowMode.Cast);
                 headAttach.attachChild(hair);
             }
         }
@@ -233,7 +236,8 @@ public class CharacterModelFactory {
         if (appearance.hasBeard() && style != HairStyle.BEARD) {
             Spatial beard = assets.cloneHairModel(HairStyle.BEARD);
             if (beard != null) {
-                applyMaterialAll(beard, hairMat);
+                Material beardMat = assets.getHairMaterial(HairStyle.BEARD, appearance.getHairColor());
+                applyMaterialAll(beard, beardMat);
                 beard.setLocalTransform(invHeadRest);
                 beard.move(femaleOffset);
                 beard.setShadowMode(ShadowMode.Off);
@@ -266,18 +270,45 @@ public class CharacterModelFactory {
             case LIFTING_BELT -> {
                 Node pelvis = skinning.getAttachmentsNode("pelvis");
                 if (pelvis != null) {
-                    Material beltMat = assets.getAccessoryMaterial("belt", new ColorRGBA(0.14f, 0.10f, 0.08f, 1f), 0.1f, 0.45f);
-                    Geometry belt = new Geometry("LiftingBelt", new Cylinder(12, 12, 0.165f, 0.105f, true));
+                    Node beltGroup = new Node("LiftingBeltGroup");
+                    Material leatherMat = assets.getAccessoryMaterial("belt_leather",
+                            new ColorRGBA(0.14f, 0.09f, 0.07f, 1f), 0.04f, 0.48f);
+                    Material trimMat = assets.getAccessoryMaterial("belt_trim",
+                            new ColorRGBA(0.08f, 0.06f, 0.06f, 1f), 0.02f, 0.65f);
+                    Material buckleMat = assets.getAccessoryMaterial("belt_buckle",
+                            new ColorRGBA(0.84f, 0.86f, 0.90f, 1f), 0.92f, 0.20f);
+
+                    // Sculpted leather powerlifting belt band + top/bottom stitched edging (pelvis local Z is vertical in UE5 rig!)
+                    Geometry belt = new Geometry("LiftingBelt", new Cylinder(10, 24, 0.166f, 0.102f, true));
                     belt.setLocalTranslation(0f, 0.02f, 0f);
-                    belt.setMaterial(beltMat);
-                    belt.setShadowMode(ShadowMode.Off);
-                    pelvis.attachChild(belt);
+                    belt.setMaterial(leatherMat);
+                    belt.setShadowMode(ShadowMode.Cast);
+                    beltGroup.attachChild(belt);
+
+                    Geometry rimTop = new Geometry("BeltRimTop", new Cylinder(6, 24, 0.169f, 0.012f, true));
+                    rimTop.setLocalTranslation(0f, 0.02f, 0.048f);
+                    rimTop.setMaterial(trimMat);
+                    beltGroup.attachChild(rimTop);
+
+                    Geometry rimBot = new Geometry("BeltRimBot", new Cylinder(6, 24, 0.169f, 0.012f, true));
+                    rimBot.setLocalTranslation(0f, 0.02f, -0.048f);
+                    rimBot.setMaterial(trimMat);
+                    beltGroup.attachChild(rimBot);
+
+                    // Brushed steel powerlifting buckle bar centered cleanly on front waist
+                    Geometry buckleFrame = new Geometry("BeltBuckle", new Box(0.042f, 0.014f, 0.044f));
+                    buckleFrame.setLocalTranslation(0f, -0.162f, 0f);
+                    buckleFrame.setMaterial(buckleMat);
+                    beltGroup.attachChild(buckleFrame);
+
+                    pelvis.attachChild(beltGroup);
                 }
             }
             case BOXING_GLOVES -> {
-                Material gloveMat = assets.getAccessoryMaterial("glove", new ColorRGBA(0.75f, 0.12f, 0.12f, 1f), 0.05f, 0.35f);
-                attachToJoint(skinning, "hand_l", "GloveL", new Sphere(10, 10, 0.075f), gloveMat);
-                attachToJoint(skinning, "hand_r", "GloveR", new Sphere(10, 10, 0.075f), gloveMat);
+                Material gloveMat = assets.getAccessoryMaterial("glove", new ColorRGBA(0.72f, 0.11f, 0.11f, 1f), 0.04f, 0.36f);
+                Material cuffMat = assets.getAccessoryMaterial("glove_cuff", new ColorRGBA(0.12f, 0.12f, 0.14f, 1f), 0.02f, 0.72f);
+                attachSculptedBoxingGlove(skinning, "hand_l", "GloveL", gloveMat, cuffMat);
+                attachSculptedBoxingGlove(skinning, "hand_r", "GloveR", gloveMat, cuffMat);
             }
             default -> {
                 // Keep hands and faces free of primitive placeholder meshes
@@ -285,15 +316,26 @@ public class CharacterModelFactory {
         }
     }
 
-    private void attachToJoint(SkinningControl skinning, String jointName, String geoName,
-                               Mesh mesh, Material mat) {
+    private void attachSculptedBoxingGlove(SkinningControl skinning, String jointName, String name,
+                                           Material gloveMat, Material cuffMat) {
         Node attach = skinning.getAttachmentsNode(jointName);
-        if (attach != null) {
-            Geometry geo = new Geometry(geoName, mesh);
-            geo.setMaterial(mat);
-            geo.setShadowMode(ShadowMode.Off);
-            attach.attachChild(geo);
+        if (attach == null) {
+            return;
         }
+        Node glove = new Node(name);
+        Geometry mitt = new Geometry(name + "_Mitt", new Sphere(14, 16, 0.068f));
+        mitt.setLocalScale(0.86f, 1.25f, 0.92f);
+        mitt.setLocalTranslation(0f, 0.045f, 0f);
+        mitt.setMaterial(gloveMat);
+        mitt.setShadowMode(ShadowMode.Cast);
+        glove.attachChild(mitt);
+
+        Geometry cuff = new Geometry(name + "_Cuff", new Cylinder(8, 16, 0.048f, 0.065f, true));
+        cuff.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_X));
+        cuff.setLocalTranslation(0f, -0.025f, 0f);
+        cuff.setMaterial(cuffMat);
+        glove.attachChild(cuff);
+        attach.attachChild(glove);
     }
 
     private void applyMaterialAll(Spatial spatial, Material mat) {

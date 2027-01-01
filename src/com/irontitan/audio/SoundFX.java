@@ -125,6 +125,109 @@ public final class SoundFX {
         playTone(340, 620, 130, 0.15);
     }
 
+    /** Subtle zone-aware sneaker footstep on gym rubber, wood, stone, or tile flooring. */
+    public static void playFootstep(boolean hardFloor, boolean sprinting) {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            try {
+                AudioFormat format = new AudioFormat(SAMPLE_RATE, 8, 1, true, false);
+                int durationMs = sprinting ? 48 : 56;
+                int numSamples = (int) ((durationMs / 1000.0) * SAMPLE_RATE);
+                byte[] buf = new byte[numSamples];
+                java.util.Random rng = new java.util.Random(System.nanoTime());
+                double baseFreq = hardFloor ? 195.0 : 108.0;
+                double vol = sprinting ? 0.11 : 0.075;
+                for (int i = 0; i < numSamples; i++) {
+                    double t = (double) i / numSamples;
+                    double env = Math.pow(1.0 - t, 3.2);
+                    double thud = Math.sin(2.0 * Math.PI * (baseFreq - 45.0 * t) * (i / SAMPLE_RATE)) * 0.65;
+                    double scuff = (rng.nextDouble() * 2.0 - 1.0) * (hardFloor ? 0.45 : 0.28);
+                    double val = (thud + scuff) * env * vol;
+                    buf[i] = (byte) Math.max(-127, Math.min(127, val * 127.0));
+                }
+                writeBuffer(format, buf);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Subtle solid rubber-on-steel thud when picking up or racking dumbbells. */
+    public static void playDumbbellRack() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            playSync(145, 72, 75, 0.18);
+            playMetallicClangSync(840, 85, 0.12);
+        });
+    }
+
+    /** Subtle metallic cable pulley slide & weight stack pin click for strength machines. */
+    public static void playCableMachineSlide() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            playMetallicClangSync(1520, 60, 0.11);
+            playSync(290, 410, 110, 0.08);
+        });
+    }
+
+    /** Crisp mechanical pin lock sound for bench or machine adjustments. */
+    public static void playBenchAdjust() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> playMetallicClangSync(1680, 65, 0.14));
+    }
+
+    /** Realistic heavy rubber bumper plate touchdown thud + Olympic sleeve rattle for deadlifts. */
+    public static void playDeadliftTouchDown() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            playSync(98, 42, 120, 0.28);
+            playMetallicClangSync(920, 95, 0.15);
+        });
+    }
+
+    /** Subtle ceramic/glass cup clink + counter bell for Cafe drink ordering. */
+    public static void playCafeOrder() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            playSync(940, 1280, 70, 0.14);
+            playMetallicClangSync(1860, 75, 0.11);
+        });
+    }
+
+    /** Energetic start whistle/bell for Fitness Challenges. */
+    public static void playChallengeStart() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            playSync(620, 620, 95, 0.18);
+            playSync(880, 980, 160, 0.22);
+        });
+    }
+
+    /** Triumphant victory chord when winning or completing a Fitness Challenge. */
+    public static void playChallengeWin() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            playSync(523, 523, 85, 0.18);
+            playSync(659, 659, 85, 0.18);
+            playSync(784, 784, 95, 0.20);
+            playSync(1046, 1080, 240, 0.24);
+        });
+    }
+
+    /** Clean positive notification chime when finishing a Gym Task or pickup/dropoff step. */
+    public static void playTaskComplete() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            playSync(587, 740, 90, 0.16);
+            playSync(880, 1174, 150, 0.19);
+        });
+    }
+
+    /** Subtle controlled calisthenics exhale/bar grip cue for street workouts. */
+    public static void playCalisthenicsEffort() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> playGruntSync(148, 105, 110, 0.16));
+    }
+
     private static void playTone(double startFreq, double endFreq, int durationMs, double volume) {
         if (muted) return;
         AUDIO_POOL.submit(() -> playSync(startFreq, endFreq, durationMs, volume));

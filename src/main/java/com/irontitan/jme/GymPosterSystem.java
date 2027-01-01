@@ -6,6 +6,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
@@ -18,8 +19,10 @@ import java.util.List;
 
 /**
  * Configurable wall poster system for bodybuilding legends across all four gym walls.
- * Loads .jpg/.jfif/.png via ImageIO, preserves exact image aspect ratios, and places
- * bold high-contrast quote headers above each framed photograph without overlapping equipment.
+ * Preserves all existing legend photos, quotes, and aspect ratios while upgrading photo
+ * sharpness (bicubic upscale + luminance unsharp mask), 16x anisotropic filtering,
+ * satin-finish PBR photo shading (gentle lighting response without bloom washout),
+ * beveled aluminum gallery frames, and clean pilaster clearance.
  */
 public final class GymPosterSystem {
 
@@ -59,15 +62,16 @@ public final class GymPosterSystem {
 
         return List.of(
                 // NORTH WALL (Weights & Main Arena)
+                // Shifted 0.65m west of pilaster at X=-5.2 so "LIGHT WEIGHT BABY!" header never clips!
                 new PosterConfig(
                         "RonnieColeman", "Ronnie Coleman", "LIGHT WEIGHT BABY!",
                         "Textures/Posters/ronnie_coleman.jpg",
-                        -6.2f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(245, 175, 45)
+                        -6.75f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(245, 175, 45)
                 ),
                 new PosterConfig(
                         "CBUM", "Chris Bumstead (CBUM)", "SKINNY BITCH",
                         "Textures/Posters/cbum.jfif",
-                        -14.2f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(215, 70, 55)
+                        -14.5f, 1.48f, -halfD + 0.04f, 0f, 1.95f, new Color(215, 70, 55)
                 ),
                 new PosterConfig(
                         "Arnold", "Arnold Schwarzenegger", "THE MIND IS THE LIMIT",
@@ -124,38 +128,69 @@ public final class GymPosterSystem {
             group.setLocalTranslation(cfg.x, cfg.y, cfg.z);
             group.setLocalRotation(new Quaternion().fromAngleAxis(cfg.rotY, Vector3f.UNIT_Y));
 
-            // Metallic frame
-            Geometry frameGeo = new Geometry(cfg.id + "_Frame",
-                    new Box((posterW + 0.14f) * 0.5f, (posterH + 0.14f) * 0.5f, 0.02f));
-            frameGeo.setMaterial(frameMat);
-            group.attachChild(frameGeo);
+            // Recessed architectural gallery frame (backing + crisp raised 4-sided metallic bezel)
+            float fw = posterW + 0.14f;
+            float fh = posterH + 0.14f;
+            Geometry backGeo = new Geometry(cfg.id + "_Back", new Box(fw * 0.5f, fh * 0.5f, 0.014f));
+            backGeo.setMaterial(frameMat);
+            group.attachChild(backGeo);
 
-            // Actual photo (exact original proportions)
+            float border = 0.045f;
+            addBezel(group, cfg.id + "_Top", fw, border, 0.036f, 0f, fh * 0.5f - border * 0.5f, 0.014f, frameMat);
+            addBezel(group, cfg.id + "_Bot", fw, border, 0.036f, 0f, -fh * 0.5f + border * 0.5f, 0.014f, frameMat);
+            addBezel(group, cfg.id + "_L", border, fh, 0.036f, -fw * 0.5f + border * 0.5f, 0f, 0.014f, frameMat);
+            addBezel(group, cfg.id + "_R", border, fh, 0.036f, fw * 0.5f - border * 0.5f, 0f, 0.014f, frameMat);
+
+            // Actual upscaled + sharpened photo (exact original proportions) with satin PBR sheen
+            // + subtle self-illumination so it responds naturally to gym light while staying vividly readable
             Texture2D photoTex = GymTextureGenerator.toPosterTexture(img);
             Geometry photoGeo = new Geometry(cfg.id + "_Photo", new Quad(posterW, posterH));
-            photoGeo.setLocalTranslation(-posterW * 0.5f, -posterH * 0.5f, 0.025f);
-            Material photoMat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
-            photoMat.setTexture("ColorMap", photoTex);
-            // Slightly tame white gain so bloom never washes out faces
-            photoMat.setColor("Color", new ColorRGBA(0.92f, 0.92f, 0.92f, 1f));
+            photoGeo.setLocalTranslation(-posterW * 0.5f, -posterH * 0.5f, 0.022f);
+            Material photoMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+            photoMat.setTexture("BaseColorMap", photoTex);
+            photoMat.setColor("BaseColor", new ColorRGBA(0.86f, 0.86f, 0.86f, 1f));
+            photoMat.setFloat("Metallic", 0.02f);
+            photoMat.setFloat("Roughness", 0.34f); // Satin framed print with gentle overhead glare
+            photoMat.setTexture("EmissiveMap", photoTex);
+            photoMat.setColor("Emissive", new ColorRGBA(0.24f, 0.24f, 0.24f, 1f));
+            photoMat.setFloat("EmissivePower", 1.0f);
+            photoMat.setFloat("EmissiveIntensity", 1.0f);
+            photoMat.setBoolean("UseSpecularAA", true);
             photoGeo.setMaterial(photoMat);
+            photoGeo.setShadowMode(ShadowMode.Receive);
             group.attachChild(photoGeo);
 
-            // Bold high-contrast header plaque above frame (never overlapping the photo)
-            float headerW = Math.max(posterW + 0.65f, 2.65f);
-            float headerH = 0.64f;
+            // Bold high-contrast header plaque above frame (never overlapping the photo, zero z-fighting!)
+            float headerW = Math.max(posterW + 0.55f, 2.48f);
+            float headerH = 0.62f;
             Texture2D headerTex = GymTextureGenerator.createPosterHeaderTexture(cfg.personalityName, cfg.quote, cfg.accentColor);
+            Geometry headerFrame = new Geometry(cfg.id + "_HeaderFrame",
+                    new Box((headerW + 0.06f) * 0.5f, (headerH + 0.06f) * 0.5f, 0.010f));
+            headerFrame.setLocalTranslation(0f, posterH * 0.5f + 0.14f + headerH * 0.5f, 0.006f);
+            headerFrame.setMaterial(frameMat);
+            group.attachChild(headerFrame);
+
             Geometry headerGeo = new Geometry(cfg.id + "_Header", new Quad(headerW, headerH));
-            headerGeo.setLocalTranslation(-headerW * 0.5f, posterH * 0.5f + 0.14f, 0.025f);
+            headerGeo.setLocalTranslation(-headerW * 0.5f, posterH * 0.5f + 0.14f, 0.028f);
             Material headerMat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
             headerMat.setTexture("ColorMap", headerTex);
-            headerMat.setColor("Color", new ColorRGBA(0.94f, 0.94f, 0.94f, 1f));
+            headerMat.setColor("Color", new ColorRGBA(0.92f, 0.92f, 0.92f, 1f));
             headerGeo.setMaterial(headerMat);
+            headerGeo.setShadowMode(ShadowMode.Off);
             group.attachChild(headerGeo);
 
             postersRoot.attachChild(group);
         }
 
         return postersRoot;
+    }
+
+    private static void addBezel(Node parent, String name, float w, float h, float d,
+                                 float x, float y, float z, Material mat) {
+        Geometry geo = new Geometry(name, new Box(w * 0.5f, h * 0.5f, d * 0.5f));
+        geo.setLocalTranslation(x, y, z);
+        geo.setMaterial(mat);
+        geo.setShadowMode(ShadowMode.CastAndReceive);
+        parent.attachChild(geo);
     }
 }

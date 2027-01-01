@@ -1,5 +1,6 @@
 package com.irontitan.jme.character;
 
+import com.irontitan.jme.GymTextureGenerator;
 import com.irontitan.jme.character.CharacterAppearance.LowerGarment;
 import com.irontitan.jme.character.CharacterAppearance.UpperGarment;
 import com.jme3.math.ColorRGBA;
@@ -8,16 +9,29 @@ import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
+import com.jme3.util.MipMapGenerator;
 
 import java.nio.ByteBuffer;
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
- * Generates crisp, seam-free PBR sportswear textures (BaseColor, OpenGL NormalMap,
- * and MetallicRoughnessMap) matching SkinnedGarmentBuilder's front/back/sleeve UV panels.
+ * Phase 7 High-Resolution (512x512) Athletic Sportswear PBR Texture Generator.
+ * Shares invariant NormalMap & MetallicRoughnessMap per garment style across all colorways
+ * (slashing VRAM usage by ~67% while preserving full 512px woven detail, flatlock stitching,
+ * collar ribbing, realistic metallic zippers, drape folds, and packed seam/fold AO).
  */
 public final class GarmentTextureGenerator {
 
-    private static final int SIZE = 256;
+    private static final int GARMENT_SIZE = 512;
+    private static final int SNEAKER_SIZE = 512;
+
+    private static final Map<UpperGarment, Texture2D> UPPER_NORM_CACHE = new EnumMap<>(UpperGarment.class);
+    private static final Map<UpperGarment, Texture2D> UPPER_MR_CACHE = new EnumMap<>(UpperGarment.class);
+    private static final Map<LowerGarment, Texture2D> LOWER_NORM_CACHE = new EnumMap<>(LowerGarment.class);
+    private static final Map<LowerGarment, Texture2D> LOWER_MR_CACHE = new EnumMap<>(LowerGarment.class);
+    private static Texture2D sharedSneakerNorm;
+    private static Texture2D sharedSneakerMR;
 
     public static final class PbrTextureSet {
         public final Texture2D baseColorMap;
@@ -34,280 +48,371 @@ public final class GarmentTextureGenerator {
     private GarmentTextureGenerator() {
     }
 
-    /**
-     * Matches SkinnedGarmentBuilder seam-free upper UV panels:
-     * - Front torso: u in [0.04..0.46], center front zipper at u = 0.25
-     * - Back torso:  u in [0.54..0.96], clean back center at u = 0.75 (NO zipper)
-     * - Outer sleeve top ridge: u near 0.87 (clean narrow athletic sleeve stripe!)
-     */
     public static PbrTextureSet createUpperGarmentTextures(UpperGarment style, ColorRGBA primary, ColorRGBA accent) {
-        ByteBuffer baseBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-        ByteBuffer normBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-        ByteBuffer mrBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
+        int size = GARMENT_SIZE;
+        boolean needAux = !UPPER_NORM_CACHE.containsKey(style);
+        ByteBuffer baseBuf = BufferUtils.createByteBuffer(size * size * 4);
+        ByteBuffer normBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
+        ByteBuffer mrBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
 
         boolean isJacket = (style == UpperGarment.TRACKSUIT_JACKET);
         boolean isCompression = (style == UpperGarment.COMPRESSION_TOP);
-        float baseRough = isCompression ? 0.66f : (isJacket ? 0.78f : 0.84f);
+        boolean isTank = (style == UpperGarment.ATHLETIC_TANK);
+        float baseRough = isCompression ? 0.68f : (isJacket ? 0.80f : 0.88f);
 
-        for (int y = 0; y < SIZE; y++) {
-            float v = y / (float) (SIZE - 1);
-            for (int x = 0; x < SIZE; x++) {
-                float u = x / (float) (SIZE - 1);
+        for (int y = 0; y < size; y++) {
+            float v = y / (float) (size - 1);
+            for (int x = 0; x < size; x++) {
+                float u = x / (float) (size - 1);
 
-                float weave = computeFabricWeave(x, y, isJacket ? 1.0f : 0.7f);
-                float fold = (float) (Math.sin(u * Math.PI * 14.0 + Math.sin(v * Math.PI * 4.0) * 0.9) * 0.5
-                        + Math.cos(v * Math.PI * 10.0 + u * Math.PI * 5.0) * 0.5) * 0.032f;
+                // Crisp realistic fabric micro-weave (fine athletic knit / dry-fit piqué)
+                float weave = computeAthleticWeave(x, y, isJacket ? 1.0f : (isCompression ? 0.60f : 0.85f));
+                // Subtle natural torso tension & gravity folds
+                float foldWave = (float) (Math.sin(u * Math.PI * 12.0 + Math.sin(v * Math.PI * 4.5) * 1.1) * 0.55
+                        + Math.cos(v * Math.PI * 9.0 + u * Math.PI * 4.0) * 0.45);
+                float waistCrease = (float) Math.exp(-Math.pow((v - 0.16f) / 0.10f, 2.0))
+                        * (float) Math.sin(v * Math.PI * 36.0 + u * Math.PI * 6.0) * 0.045f;
+                float fold = foldWave * 0.028f + waistCrease;
 
                 float r = primary.r;
                 float g = primary.g;
                 float b = primary.b;
-                float rough = baseRough + weave * 0.05f;
+                float rough = baseRough + weave * 0.055f;
                 float metal = 0.0f;
-                float nx = (float) (Math.cos((x + y) * 1.1) * 0.06f);
-                float ny = (float) (Math.sin((x - y) * 1.1) * 0.06f);
-                float shade = 1.0f + weave * 0.05f + fold;
+                float ao = 0.96f + fold * 0.85f;
+                float nx = (float) (Math.cos((x + y) * 1.15) * 0.09f) + (float) (Math.cos(u * Math.PI * 12.0) * 0.06f);
+                float ny = (float) (Math.sin((x - y) * 1.15) * 0.09f)
+                        + (float) (Math.cos(v * Math.PI * 36.0) * 0.12f * Math.exp(-Math.pow((v - 0.16f) / 0.10f, 2.0)));
+                float shade = 1.0f + weave * 0.055f + fold;
 
                 boolean isFrontPanel = (u < 0.50f);
                 float distFromFrontZip = Math.abs(u - 0.25f);
 
                 if (isJacket) {
-                    // Ribbed waist hem & standing athletic collar
-                    if (v < 0.075f || v > 0.875f) {
-                        float rib = (float) Math.sin(u * Math.PI * 96.0);
-                        shade *= 0.82f + rib * 0.05f;
-                        nx += rib * 0.14f;
-                        rough = 0.88f;
-                        if (v > 0.94f && v < 0.975f) {
+                    // Knit ribbed waist hem & standing athletic collar
+                    if (v < 0.072f || v > 0.875f) {
+                        float rib = (float) Math.sin(u * Math.PI * 140.0);
+                        shade *= 0.84f + rib * 0.06f;
+                        nx += rib * 0.20f;
+                        ao *= 0.88f + rib * 0.06f;
+                        rough = 0.90f;
+                        if (v > 0.942f && v < 0.972f) {
                             r = accent.r; g = accent.g; b = accent.b;
                             shade = 1.0f;
                         }
                     }
 
-                    // Clean chest-to-back athletic accent stripe across upper chest/shoulders
-                    if (v > 0.57f && v < 0.615f && (!isFrontPanel || distFromFrontZip > 0.022f)) {
-                        r = lerp(r, accent.r, 0.86f);
-                        g = lerp(g, accent.g, 0.86f);
-                        b = lerp(b, accent.b, 0.86f);
-                        rough = 0.70f;
-                        ny += (v < 0.592f) ? -0.14f : 0.14f;
-                    }
-
-                    // Narrow crisp athletic stripe strictly in dedicated sleeve UV band [0.85..0.98] centered at u=0.915
-                    if (u > 0.885f && u < 0.945f && v > 0.08f && v < 0.85f) {
-                        float d = Math.abs(u - 0.915f);
-                        if (d < 0.011f || (d > 0.017f && d < 0.023f)) {
-                            r = lerp(r, accent.r, 0.90f);
-                            g = lerp(g, accent.g, 0.90f);
-                            b = lerp(b, accent.b, 0.90f);
-                            rough = 0.68f;
-                        }
-                    }
-
-                    // Detailed metallic front zipper ONLY on front panel (u = 0.25)
-                    if (isFrontPanel && distFromFrontZip < 0.016f && v > 0.04f && v < 0.97f) {
-                        if (distFromFrontZip < 0.005f) {
-                            float tooth = (float) Math.sin(v * Math.PI * 140.0);
-                            r = 0.64f + tooth * 0.12f;
-                            g = 0.66f + tooth * 0.12f;
-                            b = 0.70f + tooth * 0.12f;
-                            shade = 1.0f;
-                            rough = 0.28f;
-                            metal = 0.84f;
-                            ny += tooth * 0.28f;
-                        } else if (distFromFrontZip < 0.012f) {
-                            shade *= 0.62f;
-                            rough = 0.90f;
-                            nx += (u < 0.25f) ? -0.18f : 0.18f;
-                        } else if ((y % 5) < 2) {
-                            shade *= 0.78f;
-                        }
-                    }
-
-                    // Metallic zipper puller tab near front collar
-                    if (isFrontPanel && distFromFrontZip < 0.010f && v > 0.82f && v < 0.87f) {
-                        r = 0.78f; g = 0.80f; b = 0.84f;
-                        shade = 1.0f; rough = 0.22f; metal = 0.90f;
-                    }
-
-                    // Front side pocket seams
-                    if (isFrontPanel && v > 0.14f && v < 0.34f && Math.abs(distFromFrontZip - 0.125f) < 0.0045f) {
-                        shade *= 0.68f;
-                        nx += 0.20f;
-                    }
-                } else {
-                    // Fitted T-shirt / Compression / Athletic Tank: clean hem, collar, ergonomic panels
-                    if (v < 0.045f || v > 0.92f) {
-                        shade *= 0.86f;
-                        rough = Math.min(0.92f, rough + 0.05f);
-                    }
-                    // Subtle minimal chest athletic emblem bar on left chest only (front panel)
-                    if (isFrontPanel && u > 0.295f && u < 0.345f && v > 0.67f && v < 0.686f) {
+                    // Tailored chest-to-back athletic accent band with subtle seam bevel
+                    if (v > 0.575f && v < 0.612f && (!isFrontPanel || distFromFrontZip > 0.020f)) {
                         r = lerp(r, accent.r, 0.88f);
                         g = lerp(g, accent.g, 0.88f);
                         b = lerp(b, accent.b, 0.88f);
-                        rough = 0.56f;
+                        rough = 0.72f;
+                        if (v < 0.580f || v > 0.607f) {
+                            ao *= 0.78f;
+                            ny += (v < 0.592f) ? -0.22f : 0.22f;
+                        }
+                    }
+
+                    // Crisp twin racing stripes strictly in dedicated sleeve band [0.88..0.95]
+                    if (u > 0.885f && u < 0.945f && v > 0.08f && v < 0.85f) {
+                        float d = Math.abs(u - 0.915f);
+                        if (d < 0.010f || (d > 0.017f && d < 0.023f)) {
+                            r = lerp(r, accent.r, 0.92f);
+                            g = lerp(g, accent.g, 0.92f);
+                            b = lerp(b, accent.b, 0.92f);
+                            rough = 0.70f;
+                        }
+                    }
+
+                    // Crisp metallic front zipper ONLY on front panel (u = 0.25)
+                    if (isFrontPanel && distFromFrontZip < 0.015f && v > 0.04f && v < 0.97f) {
+                        if (distFromFrontZip < 0.0042f) {
+                            float tooth = (float) Math.sin(v * Math.PI * 220.0);
+                            r = 0.62f + tooth * 0.16f;
+                            g = 0.65f + tooth * 0.16f;
+                            b = 0.70f + tooth * 0.16f;
+                            shade = 1.0f;
+                            rough = 0.26f;
+                            metal = 0.88f;
+                            ny += tooth * 0.34f;
+                        } else if (distFromFrontZip < 0.011f) {
+                            shade *= 0.66f;
+                            ao *= 0.68f;
+                            rough = 0.92f;
+                            nx += (u < 0.25f) ? -0.22f : 0.22f;
+                        } else if ((y % 6) < 2) {
+                            // Topstitch thread along zipper placket
+                            shade *= 0.82f;
+                            ao *= 0.86f;
+                        }
+                    }
+
+                    // Brushed metallic zipper puller slider near front collar
+                    if (isFrontPanel && distFromFrontZip < 0.009f && v > 0.83f && v < 0.875f) {
+                        r = 0.80f; g = 0.82f; b = 0.86f;
+                        shade = 1.0f; rough = 0.20f; metal = 0.92f; ao = 1.0f;
+                    }
+
+                    // Tailored front welt pocket seams
+                    if (isFrontPanel && v > 0.14f && v < 0.34f && Math.abs(distFromFrontZip - 0.125f) < 0.004f) {
+                        shade *= 0.65f;
+                        ao *= 0.64f;
+                        nx += 0.26f;
+                    }
+                } else {
+                    // Fitted T-shirt / Compression Top / Athletic Tank:
+                    // Double-stitched waist hem + ribbed collar binding
+                    if (v < 0.042f) {
+                        shade *= 0.88f;
+                        rough = Math.min(0.94f, rough + 0.04f);
+                        if (Math.abs(v - 0.036f) < 0.003f && (x % 6) < 3) {
+                            shade *= 0.78f;
+                            ny += 0.18f;
+                        }
+                    }
+                    // Subtle tailored raglan shoulder / side athletic contour flatlock seams
+                    if (isFrontPanel && Math.abs(distFromFrontZip - 0.155f) < 0.0035f && v > 0.05f && v < 0.78f) {
+                        shade *= 0.86f;
+                        ao *= 0.82f;
+                        nx += (u < 0.25f) ? 0.18f : -0.18f;
+                    }
+                    if (!isTank && isCompression && v > 0.42f && v < 0.435f && Math.abs(distFromFrontZip) < 0.16f) {
+                        // Subtle ergonomic compression chest contour seam
+                        shade *= 0.90f;
+                        ao *= 0.86f;
+                        ny += 0.16f;
+                    }
+                    // Crisp embroidered small athletic shield emblem on left chest (front panel only)
+                    if (isFrontPanel && u > 0.305f && u < 0.335f && v > 0.675f && v < 0.708f) {
+                        float ex = (u - 0.320f) / 0.015f;
+                        float ey = (v - 0.692f) / 0.016f;
+                        boolean chevron = Math.abs(ey - Math.abs(ex) * 0.55f + 0.15f) < 0.24f && Math.abs(ex) < 0.88f;
+                        boolean topBar = Math.abs(ey - 0.52f) < 0.16f && Math.abs(ex) < 0.75f;
+                        if (chevron || topBar) {
+                            r = lerp(r, accent.r, 0.90f);
+                            g = lerp(g, accent.g, 0.90f);
+                            b = lerp(b, accent.b, 0.90f);
+                            rough = 0.52f;
+                            shade = 1.04f;
+                        }
                     }
                 }
 
                 putPixel(baseBuf, clampByte(r * shade * 255f), clampByte(g * shade * 255f), clampByte(b * shade * 255f), 255);
-                putNormal(normBuf, nx, ny, 1.0f);
-                putPixel(mrBuf, 255, clampByte(rough * 255f), clampByte(metal * 255f), 255);
+                if (needAux) {
+                    putNormal(normBuf, nx, ny, 1.0f);
+                    putPixel(mrBuf, clampByte(ao * 255f), clampByte(rough * 255f), clampByte(metal * 255f), 255);
+                }
             }
         }
 
-        return packSet(baseBuf, normBuf, mrBuf);
+        baseBuf.flip();
+        Texture2D baseTex = makeTex(baseBuf, size, ColorSpace.sRGB);
+        if (needAux) {
+            normBuf.flip();
+            mrBuf.flip();
+            UPPER_NORM_CACHE.put(style, makeTex(normBuf, size, ColorSpace.Linear));
+            UPPER_MR_CACHE.put(style, makeTex(mrBuf, size, ColorSpace.Linear));
+        }
+        return new PbrTextureSet(baseTex, UPPER_NORM_CACHE.get(style), UPPER_MR_CACHE.get(style));
     }
 
-    /**
-     * Matches SkinnedGarmentBuilder seam-free lower UV panels:
-     * - Front panel u in [0.04..0.46], Back panel u in [0.54..0.96]
-     * - Outer hip/thigh/calf side seam lies at u ~ 0.05..0.09, 0.41..0.45, 0.55..0.59, 0.91..0.95!
-     */
     public static PbrTextureSet createLowerGarmentTextures(LowerGarment style, ColorRGBA primary, ColorRGBA accent) {
-        ByteBuffer baseBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-        ByteBuffer normBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-        ByteBuffer mrBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
+        int size = GARMENT_SIZE;
+        boolean needAux = !LOWER_NORM_CACHE.containsKey(style);
+        ByteBuffer baseBuf = BufferUtils.createByteBuffer(size * size * 4);
+        ByteBuffer normBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
+        ByteBuffer mrBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
 
         boolean isTracksuit = (style == LowerGarment.TRACKSUIT_TROUSERS);
         boolean isLeggings = (style == LowerGarment.ATHLETIC_LEGGINGS);
-        float baseRough = isLeggings ? 0.68f : (isTracksuit ? 0.80f : 0.84f);
+        float baseRough = isLeggings ? 0.70f : (isTracksuit ? 0.82f : 0.88f);
 
-        for (int y = 0; y < SIZE; y++) {
-            float v = y / (float) (SIZE - 1);
-            for (int x = 0; x < SIZE; x++) {
-                float u = x / (float) (SIZE - 1);
+        for (int y = 0; y < size; y++) {
+            float v = y / (float) (size - 1);
+            for (int x = 0; x < size; x++) {
+                float u = x / (float) (size - 1);
 
-                float weave = computeFabricWeave(x, y, isLeggings ? 0.55f : 0.95f);
-                float kneeBand = (float) Math.exp(-Math.pow((v - 0.48f) / 0.10f, 2.0));
-                float kneeFold = (float) Math.sin(v * Math.PI * 30.0 + u * Math.PI * 4.0) * 0.042f * kneeBand;
+                float weave = computeAthleticWeave(x, y, isLeggings ? 0.52f : 0.92f);
+                float kneeBand = (float) Math.exp(-Math.pow((v - 0.48f) / 0.095f, 2.0));
+                float kneeFold = (float) Math.sin(v * Math.PI * 32.0 + u * Math.PI * 4.0) * 0.044f * kneeBand;
+                float hipCrease = (float) Math.exp(-Math.pow((v - 0.80f) / 0.08f, 2.0))
+                        * (float) Math.sin(v * Math.PI * 28.0 + u * Math.PI * 8.0) * 0.032f;
 
                 float r = primary.r;
                 float g = primary.g;
                 float b = primary.b;
-                float shade = 1.0f + weave * 0.05f + kneeFold;
-                float rough = baseRough + weave * 0.04f;
-                float nx = (float) (Math.cos((x + y) * 1.0) * 0.05f);
-                float ny = (float) (Math.sin((x - y) * 1.0) * 0.05f + Math.cos(v * Math.PI * 30.0) * 0.08f * kneeBand);
+                float shade = 1.0f + weave * 0.055f + kneeFold + hipCrease;
+                float ao = 0.96f + (kneeFold + hipCrease) * 0.9f;
+                float rough = baseRough + weave * 0.045f;
+                float nx = (float) (Math.cos((x + y) * 1.05) * 0.075f);
+                float ny = (float) (Math.sin((x - y) * 1.05) * 0.075f
+                        + Math.cos(v * Math.PI * 32.0) * 0.11f * kneeBand);
 
-                // Elastic waistband
+                // Elastic athletic waistband with knit ribbing
                 if (v > 0.915f) {
-                    float rib = (float) Math.sin(u * Math.PI * 90.0);
-                    shade *= 0.78f + rib * 0.04f;
-                    nx += rib * 0.12f;
-                    rough = 0.86f;
+                    float rib = (float) Math.sin(u * Math.PI * 130.0);
+                    shade *= 0.80f + rib * 0.05f;
+                    ao *= 0.86f;
+                    nx += rib * 0.18f;
+                    rough = 0.90f;
                 }
 
-                // Ribbed ankle cuff
-                if (v < 0.065f) {
-                    float rib = (float) Math.sin(u * Math.PI * 84.0);
-                    shade *= 0.82f + rib * 0.05f;
-                    nx += rib * 0.14f;
-                    rough = 0.88f;
+                // Ribbed ankle cuff / short hem double-stitching
+                if (v < 0.062f) {
+                    float rib = (float) Math.sin(u * Math.PI * 120.0);
+                    shade *= 0.84f + rib * 0.05f;
+                    ao *= 0.88f;
+                    nx += rib * 0.16f;
+                    rough = 0.90f;
                 }
 
-                // Outer leg lateral side stripe (strictly on outer edge of legs, zero center-back artifacts!)
+                // Outer lateral athletic panel / tracksuit stripe + crisp outseam stitching
                 float panelCenter = (u < 0.50f) ? 0.25f : 0.75f;
                 float distFromCenter = Math.abs(u - panelCenter);
-                if (isTracksuit && v > 0.065f && v < 0.915f && distFromCenter > 0.175f && distFromCenter < 0.205f) {
-                    r = lerp(r, accent.r, 0.90f);
-                    g = lerp(g, accent.g, 0.90f);
-                    b = lerp(b, accent.b, 0.90f);
-                    rough = 0.68f;
-                } else if (isLeggings && v < 0.91f && distFromCenter > 0.17f) {
+                if (isTracksuit && v > 0.062f && v < 0.915f && distFromCenter > 0.174f && distFromCenter < 0.204f) {
+                    r = lerp(r, accent.r, 0.92f);
+                    g = lerp(g, accent.g, 0.92f);
+                    b = lerp(b, accent.b, 0.92f);
+                    rough = 0.70f;
+                } else if (isLeggings && v < 0.91f && distFromCenter > 0.168f) {
                     r = lerp(r, accent.r, 0.18f);
                     g = lerp(g, accent.g, 0.18f);
                     b = lerp(b, accent.b, 0.18f);
-                    rough = 0.62f;
+                    rough = 0.64f;
+                    if (Math.abs(distFromCenter - 0.170f) < 0.004f) {
+                        ao *= 0.76f;
+                        nx += 0.20f;
+                    }
+                } else if (Math.abs(distFromCenter - 0.185f) < 0.0035f && v > 0.07f && v < 0.91f) {
+                    // Clean tailored trouser side seam
+                    shade *= 0.84f;
+                    ao *= 0.80f;
+                    nx += 0.18f;
                 }
 
                 putPixel(baseBuf, clampByte(r * shade * 255f), clampByte(g * shade * 255f), clampByte(b * shade * 255f), 255);
-                putNormal(normBuf, nx, ny, 1.0f);
-                putPixel(mrBuf, 255, clampByte(rough * 255f), 0, 255);
+                if (needAux) {
+                    putNormal(normBuf, nx, ny, 1.0f);
+                    putPixel(mrBuf, clampByte(ao * 255f), clampByte(rough * 255f), 0, 255);
+                }
             }
         }
 
-        return packSet(baseBuf, normBuf, mrBuf);
+        baseBuf.flip();
+        Texture2D baseTex = makeTex(baseBuf, size, ColorSpace.sRGB);
+        if (needAux) {
+            normBuf.flip();
+            mrBuf.flip();
+            LOWER_NORM_CACHE.put(style, makeTex(normBuf, size, ColorSpace.Linear));
+            LOWER_MR_CACHE.put(style, makeTex(mrBuf, size, ColorSpace.Linear));
+        }
+        return new PbrTextureSet(baseTex, LOWER_NORM_CACHE.get(style), LOWER_MR_CACHE.get(style));
     }
 
     public static PbrTextureSet createSneakerUpperTextures(ColorRGBA primary, ColorRGBA accent) {
-        ByteBuffer baseBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-        ByteBuffer normBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-        ByteBuffer mrBuf = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
+        int size = SNEAKER_SIZE;
+        boolean needAux = (sharedSneakerNorm == null);
+        ByteBuffer baseBuf = BufferUtils.createByteBuffer(size * size * 4);
+        ByteBuffer normBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
+        ByteBuffer mrBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
 
-        for (int y = 0; y < SIZE; y++) {
-            float v = y / (float) (SIZE - 1);
-            for (int x = 0; x < SIZE; x++) {
-                float u = x / (float) (SIZE - 1);
+        for (int y = 0; y < size; y++) {
+            float v = y / (float) (size - 1);
+            for (int x = 0; x < size; x++) {
+                float u = x / (float) (size - 1);
 
-                int cellX = x % 6;
-                int cellY = (y + ((x / 6) % 2) * 3) % 6;
-                float dx = (cellX - 2.5f) / 2.5f;
-                float dy = (cellY - 2.5f) / 2.5f;
+                // Engineered breathable hex-mesh knit cells
+                int cellX = x % 8;
+                int cellY = (y + ((x / 8) % 2) * 4) % 8;
+                float dx = (cellX - 3.5f) / 3.5f;
+                float dy = (cellY - 3.5f) / 3.5f;
                 float dimple = Math.max(0f, 1.0f - (dx * dx + dy * dy));
 
                 float r = primary.r;
                 float g = primary.g;
                 float b = primary.b;
-                float shade = 0.90f + dimple * 0.14f;
-                float rough = 0.76f - dimple * 0.08f;
-                float nx = -dx * 0.18f * dimple;
-                float ny = -dy * 0.18f * dimple;
+                float shade = 0.88f + dimple * 0.16f;
+                float ao = 0.78f + dimple * 0.22f;
+                float rough = 0.78f - dimple * 0.08f;
+                float metal = 0.03f;
+                float nx = -dx * 0.24f * dimple;
+                float ny = -dy * 0.24f * dimple;
 
-                // Reinforced matte synthetic-leather mudguard at sole edge
+                // Reinforced matte synthetic-leather mudguard & stitched welt at sole edge
                 if (v < 0.22f) {
                     shade = 0.84f;
-                    rough = 0.56f;
-                    nx *= 0.2f;
-                    ny *= 0.2f;
-                    if (v > 0.20f) {
-                        shade = 0.65f;
-                        ny = 0.25f;
+                    ao = 0.92f;
+                    rough = 0.52f;
+                    nx *= 0.15f;
+                    ny *= 0.15f;
+                    if (v > 0.195f && v < 0.215f) {
+                        shade = 0.62f;
+                        ao = 0.68f;
+                        ny = 0.30f;
                     }
                 }
 
-                // Dynamic side athletic accent stripe
+                // Dynamic side athletic accent overlay stripe with crisp seam shadow
                 float stripeCenter = 0.42f + 0.12f * (float) Math.sin(u * Math.PI * 2.0);
-                if (Math.abs(v - stripeCenter) < 0.055f && u > 0.18f && u < 0.80f) {
+                float distStripe = Math.abs(v - stripeCenter);
+                if (distStripe < 0.055f && u > 0.18f && u < 0.80f) {
                     r = accent.r; g = accent.g; b = accent.b;
-                    shade = 1.0f;
-                    rough = 0.42f;
-                    nx *= 0.25f;
-                    ny *= 0.25f;
+                    shade = distStripe > 0.048f ? 0.76f : 1.0f;
+                    ao = distStripe > 0.048f ? 0.72f : 1.0f;
+                    rough = 0.38f;
+                    metal = 0.08f;
+                    nx *= 0.20f;
+                    ny *= 0.20f;
                 }
 
                 putPixel(baseBuf, clampByte(r * shade * 255f), clampByte(g * shade * 255f), clampByte(b * shade * 255f), 255);
-                putNormal(normBuf, nx, ny, 1.0f);
-                putPixel(mrBuf, 255, clampByte(rough * 255f), 10, 255);
+                if (needAux) {
+                    putNormal(normBuf, nx, ny, 1.0f);
+                    putPixel(mrBuf, clampByte(ao * 255f), clampByte(rough * 255f), clampByte(metal * 255f), 255);
+                }
             }
         }
 
-        return packSet(baseBuf, normBuf, mrBuf);
+        baseBuf.flip();
+        Texture2D baseTex = makeTex(baseBuf, size, ColorSpace.sRGB);
+        if (needAux) {
+            normBuf.flip();
+            mrBuf.flip();
+            sharedSneakerNorm = makeTex(normBuf, size, ColorSpace.Linear);
+            sharedSneakerMR = makeTex(mrBuf, size, ColorSpace.Linear);
+        }
+        return new PbrTextureSet(baseTex, sharedSneakerNorm, sharedSneakerMR);
     }
 
-    private static float computeFabricWeave(int x, int y, float strength) {
+    private static float computeAthleticWeave(int x, int y, float strength) {
         int diag = (x + y) & 3;
         int cross = (x - y) & 3;
-        float pattern = (diag < 2 ? 0.5f : -0.5f) + (cross == 0 ? 0.35f : -0.15f);
-        return pattern * 0.5f * strength;
+        float fine = (diag < 2 ? 0.48f : -0.48f) + (cross == 0 ? 0.34f : -0.14f);
+        float micro = (((x & 1) ^ (y & 1)) == 0 ? 0.18f : -0.18f);
+        return (fine * 0.72f + micro * 0.28f) * 0.55f * strength;
     }
 
-    private static PbrTextureSet packSet(ByteBuffer baseBuf, ByteBuffer normBuf, ByteBuffer mrBuf) {
+    private static PbrTextureSet packSet(ByteBuffer baseBuf, ByteBuffer normBuf, ByteBuffer mrBuf, int size) {
         baseBuf.flip();
         normBuf.flip();
         mrBuf.flip();
         return new PbrTextureSet(
-                makeTex(baseBuf, ColorSpace.sRGB),
-                makeTex(normBuf, ColorSpace.Linear),
-                makeTex(mrBuf, ColorSpace.Linear)
+                makeTex(baseBuf, size, ColorSpace.sRGB),
+                makeTex(normBuf, size, ColorSpace.Linear),
+                makeTex(mrBuf, size, ColorSpace.Linear)
         );
     }
 
-    private static Texture2D makeTex(ByteBuffer buf, ColorSpace space) {
-        Texture2D tex = new Texture2D(new Image(Image.Format.RGBA8, SIZE, SIZE, buf, null, space));
+    private static Texture2D makeTex(ByteBuffer buf, int size, ColorSpace space) {
+        Image jmeImg = new Image(Image.Format.RGBA8, size, size, buf, null, space);
+        MipMapGenerator.generateMipMaps(jmeImg);
+        Texture2D tex = new Texture2D(jmeImg);
         tex.setWrap(Texture.WrapMode.Repeat);
         tex.setMagFilter(Texture.MagFilter.Bilinear);
         tex.setMinFilter(Texture.MinFilter.Trilinear);
-        tex.setAnisotropicFilter(4);
+        tex.setAnisotropicFilter(GymTextureGenerator.getDefaultAnisotropy());
         return tex;
     }
 

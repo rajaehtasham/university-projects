@@ -23,11 +23,34 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Generates real GPU-skinned 3D clothing meshes (tracksuit jackets with 3D standing collars,
- * fitted athletic tops, tracksuit trousers, joggers/leggings) directly from the rigged base body
- * with smooth snapped hems/collars/cuffs and seam-free front/back/sleeve UV layouts.
+ * Phase 7 Precision-Clipped GPU-Skinned 3D Sportswear Builder.
+ * Replaces coarse triangle-centroid selection with exact Sutherland-Hodgman analytical edge
+ * clipping along smooth curved necklines, armholes, sleeve cuffs, waist hems, and ankle cuffs,
+ * interpolating Position, Normal, and blended Bone Weights cleanly across every cut edge.
+ * Eliminates all sawtooth neckline triangles and guarantees upper garments drape cleanly
+ * outside lower waistbands with zero skin or trouser bleed-through.
  */
 public final class SkinnedGarmentBuilder {
+
+    @FunctionalInterface
+    private interface SignedBoundary {
+        /** Returns >= 0 inside the garment, < 0 outside the garment. */
+        float eval(float x, float y, float z);
+    }
+
+    private static final class ClipVert {
+        final Vector3f pos;
+        final Vector3f norm;
+        final int[] boneIdx;
+        final float[] boneWt;
+
+        ClipVert(Vector3f pos, Vector3f norm, int[] boneIdx, float[] boneWt) {
+            this.pos = pos;
+            this.norm = norm;
+            this.boneIdx = boneIdx;
+            this.boneWt = boneWt;
+        }
+    }
 
     private SkinnedGarmentBuilder() {
     }
@@ -94,99 +117,121 @@ public final class SkinnedGarmentBuilder {
 
     public static Mesh buildUpperGarmentMesh(Mesh source, BodyType bodyType, UpperGarment style) {
         boolean isFemale = (bodyType == BodyType.FEMALE);
-        float waistY = isFemale ? 0.90f : 0.92f;
-        float collarY = isFemale ? 1.425f : 1.475f;
+        float waistY = isFemale ? 0.885f : 0.905f;
+        float collarY = isFemale ? 1.430f : 1.490f;
+        boolean isJacket = (style == UpperGarment.TRACKSUIT_JACKET);
+        boolean isTank = (style == UpperGarment.ATHLETIC_TANK);
+
         float sleeveX = switch (style) {
             case TRACKSUIT_JACKET -> isFemale ? 0.585f : 0.660f;
             case COMPRESSION_TOP -> isFemale ? 0.540f : 0.605f;
             case FITTED_TSHIRT -> isFemale ? 0.355f : 0.430f;
-            case ATHLETIC_TANK -> isFemale ? 0.172f : 0.192f;
+            case ATHLETIC_TANK -> isFemale ? 0.178f : 0.200f;
         };
 
         float baseOffset = switch (style) {
-            case TRACKSUIT_JACKET -> 0.0115f;
-            case FITTED_TSHIRT -> 0.0075f;
-            case COMPRESSION_TOP -> 0.0048f;
-            case ATHLETIC_TANK -> 0.0055f;
+            case TRACKSUIT_JACKET -> 0.0125f;
+            case FITTED_TSHIRT -> 0.0085f;
+            case COMPRESSION_TOP -> 0.0062f;
+            case ATHLETIC_TANK -> 0.0072f;
         };
         int smoothPasses = switch (style) {
-            case TRACKSUIT_JACKET -> 5;
+            case TRACKSUIT_JACKET -> 4;
             case FITTED_TSHIRT -> 2;
             case COMPRESSION_TOP, ATHLETIC_TANK -> 1;
         };
-        boolean addStandingCollar = (style == UpperGarment.TRACKSUIT_JACKET);
 
-        TriPredicate selector = (cx, cy, cz) -> {
-            if (cy < waistY) {
-                return false;
-            }
-            float absX = Math.abs(cx);
-            if (absX > sleeveX) {
-                return false;
-            }
-            float neckLimit = upperNeckLimitY(cx, cz, collarY, isFemale, addStandingCollar);
-            if (cy > neckLimit) {
-                return false;
-            }
-            return true;
-        };
+        // Smooth analytical signed-distance clipping boundaries (ZERO jagged sawtooth triangles!)
+        List<SignedBoundary> boundaries = new ArrayList<>();
+        // 1. Clean horizontal waist hem
+        boundaries.add((x, y, z) -> y - waistY);
+        // 2. Smooth tailored curved neckline across full chest, clavicle, and nape
+        boundaries.add((x, y, z) -> smoothUpperNeckLimitY(x, z, collarY, isFemale, isJacket, isTank) - y);
+        // 3. Smooth left & right sleeve cuffs or sculpted athletic tank armholes
+        if (isTank) {
+            float armBaseX = isFemale ? 0.145f : 0.168f;
+            float shoulderTopY = isFemale ? 1.38f : 1.44f;
+            float armpitY = isFemale ? 1.24f : 1.28f;
+            // Curved athletic tank armhole: wider over ribcage/lat, sleek strap over deltoid top
+            boundaries.add((x, y, z) -> {
+                float t = FastMath.clamp((y - armpitY) / Math.max(0.05f, shoulderTopY - armpitY), 0f, 1f);
+                float smoothT = t * t * (3f - 2f * t);
+                float frontScoop = (z > 0.01f) ? 0.014f * FastMath.sin(smoothT * FastMath.PI) : 0.006f;
+                float limitX = FastMath.interpolateLinear(smoothT, armBaseX + 0.032f, armBaseX - 0.018f) - frontScoop;
+                return limitX - Math.abs(x);
+            });
+        } else {
+            boundaries.add((x, y, z) -> sleeveX - x);
+            boundaries.add((x, y, z) -> sleeveX + x);
+        }
 
-        return extractAndSculptGarment(source, selector, true, isFemale, waistY, collarY,
-                baseOffset, smoothPasses, addStandingCollar, sleeveX);
+        return extractClippedAndSculptedGarment(source, boundaries, true, isFemale, waistY, collarY,
+                baseOffset, smoothPasses, isJacket, sleeveX);
     }
 
     public static Mesh buildLowerGarmentMesh(Mesh source, BodyType bodyType, LowerGarment style) {
         boolean isFemale = (bodyType == BodyType.FEMALE);
-        float waistY = isFemale ? 0.965f : 0.985f;
-        float bottomMinY = (style == LowerGarment.TRAINING_SHORTS) ? 0.49f : 0.088f;
+        float waistY = isFemale ? 0.960f : 0.980f;
+        float bottomMinY = (style == LowerGarment.TRAINING_SHORTS) ? 0.485f : 0.088f;
 
         float baseOffset = switch (style) {
-            case TRACKSUIT_TROUSERS -> 0.0105f;
-            case ATHLETIC_JOGGERS -> 0.0085f;
-            case TRAINING_SHORTS -> 0.0080f;
-            case ATHLETIC_LEGGINGS -> 0.0045f;
+            case TRACKSUIT_TROUSERS -> 0.0092f;
+            case ATHLETIC_JOGGERS -> 0.0076f;
+            case TRAINING_SHORTS -> 0.0072f;
+            case ATHLETIC_LEGGINGS -> 0.0042f;
         };
         int smoothPasses = switch (style) {
             case TRACKSUIT_TROUSERS -> 4;
-            case ATHLETIC_JOGGERS, TRAINING_SHORTS -> 3;
+            case ATHLETIC_JOGGERS, TRAINING_SHORTS -> 2;
             case ATHLETIC_LEGGINGS -> 1;
         };
 
-        TriPredicate selector = (cx, cy, cz) -> cy >= bottomMinY && cy <= waistY;
-        return extractAndSculptGarment(source, selector, false, isFemale, bottomMinY, waistY,
+        List<SignedBoundary> boundaries = List.of(
+                (x, y, z) -> y - bottomMinY,
+                (x, y, z) -> waistY - y
+        );
+        return extractClippedAndSculptedGarment(source, boundaries, false, isFemale, bottomMinY, waistY,
                 baseOffset, smoothPasses, false, 0f);
     }
 
-    private static float upperNeckLimitY(float x, float z, float collarY, boolean isFemale, boolean isJacket) {
+    /**
+     * Smooth C1 continuous neckline height profile across ALL x and z so every crew neck,
+     * athletic scoop tank, and tracksuit standing collar clips along a crisp oval curve.
+     */
+    private static float smoothUpperNeckLimitY(float x, float z, float collarY,
+                                               boolean isFemale, boolean isJacket, boolean isTank) {
         float absX = Math.abs(x);
-        float neckWidth = isJacket ? 0.075f : 0.088f;
-        if (absX < neckWidth) {
-            float t = absX / neckWidth;
-            if (z > 0.008f) {
-                float frontDip = isJacket ? 0.012f : (isFemale ? 0.032f : 0.035f);
-                return (collarY - frontDip) + (frontDip + 0.030f) * (t * t);
-            } else {
-                return (collarY + 0.032f) + 0.028f * (t * t);
-            }
+        // Smooth transition from front (z > 0) to back (z < 0) around z = 0
+        float frontMix = FastMath.clamp((z + 0.035f) / 0.075f, 0f, 1f);
+        frontMix = frontMix * frontMix * (3f - 2f * frontMix);
+
+        float neckHalfW = isJacket ? 0.074f : (isTank ? (isFemale ? 0.098f : 0.106f) : (isFemale ? 0.092f : 0.086f));
+        float frontDip = isJacket ? 0.012f : (isTank ? (isFemale ? 0.068f : 0.072f) : (isFemale ? 0.044f : 0.032f));
+        float backLift = isJacket ? 0.022f : 0.024f;
+
+        if (absX < neckHalfW) {
+            float u = absX / neckHalfW;
+            // Smooth circular/elliptical neckline scoop curve (C1 continuous at u = 0 and u = 1)
+            float curve = 1.0f - FastMath.sqrt(Math.max(0f, 1.0f - u * u));
+            float frontCurveY = (collarY - frontDip) + (frontDip + 0.030f) * curve;
+            float backCurveY = (collarY + backLift) + 0.018f * (u * u);
+            return FastMath.interpolateLinear(frontMix, backCurveY, frontCurveY);
         }
-        return collarY + 0.095f;
+        // Smoothly rises well above shoulders/trapezius outside neck opening
+        float extra = Math.min(0.14f, (absX - neckHalfW) * 1.15f);
+        return collarY + 0.036f + extra;
     }
 
-    @FunctionalInterface
-    private interface TriPredicate {
-        boolean include(float cx, float cy, float cz);
-    }
-
-    private static Mesh extractAndSculptGarment(Mesh source,
-                                                TriPredicate predicate,
-                                                boolean isUpper,
-                                                boolean isFemale,
-                                                float minY,
-                                                float maxY,
-                                                float baseOffset,
-                                                int smoothPasses,
-                                                boolean addStandingCollar,
-                                                float sleeveX) {
+    private static Mesh extractClippedAndSculptedGarment(Mesh source,
+                                                         List<SignedBoundary> boundaries,
+                                                         boolean isUpper,
+                                                         boolean isFemale,
+                                                         float minY,
+                                                         float maxY,
+                                                         float baseOffset,
+                                                         int smoothPasses,
+                                                         boolean addStandingCollar,
+                                                         float sleeveX) {
         VertexBuffer posVb = source.getBuffer(VertexBuffer.Type.Position);
         VertexBuffer normVb = source.getBuffer(VertexBuffer.Type.Normal);
         VertexBuffer boneIdxVb = source.getBuffer(VertexBuffer.Type.BoneIndex);
@@ -205,9 +250,32 @@ public final class SkinnedGarmentBuilder {
         int boneComponents = boneIdxVb.getNumComponents();
         int weightComponents = boneWtVb.getNumComponents();
 
-        List<Integer> newIndices = new ArrayList<>();
-        Map<Integer, Integer> oldToNew = new HashMap<>();
-        List<Integer> newToOld = new ArrayList<>();
+        int srcVertCount = source.getVertexCount();
+        ClipVert[] srcVerts = new ClipVert[srcVertCount];
+        for (int i = 0; i < srcVertCount; i++) {
+            Vector3f p = new Vector3f(srcPos.get(i * 3), srcPos.get(i * 3 + 1), srcPos.get(i * 3 + 2));
+            Vector3f n = new Vector3f(srcNorm.get(i * 3), srcNorm.get(i * 3 + 1), srcNorm.get(i * 3 + 2)).normalizeLocal();
+            int[] bi = new int[boneComponents];
+            for (int k = 0; k < boneComponents; k++) {
+                bi[k] = readBoneIndex(srcBoneIdxData, boneIdxFmt, i * boneComponents + k);
+            }
+            float[] bw = new float[weightComponents];
+            for (int k = 0; k < weightComponents; k++) {
+                bw[k] = srcWt.get(i * weightComponents + k);
+            }
+            srcVerts[i] = new ClipVert(p, n, bi, bw);
+        }
+
+        // 1. Exact Sutherland-Hodgman analytical clipping of every triangle against all garment boundaries!
+        List<Vector3f> origPositions = new ArrayList<>(4096);
+        List<Vector3f> origNormals = new ArrayList<>(4096);
+        List<int[]> boneIndices = new ArrayList<>(4096);
+        List<float[]> boneWeights = new ArrayList<>(4096);
+        List<Integer> newIndices = new ArrayList<>(12000);
+        Map<Long, Integer> weldedClipVerts = new HashMap<>(4096);
+
+        List<ClipVert> polyA = new ArrayList<>(8);
+        List<ClipVert> polyB = new ArrayList<>(8);
 
         int triCount = idxBuf.size() / 3;
         for (int t = 0; t < triCount; t++) {
@@ -215,14 +283,53 @@ public final class SkinnedGarmentBuilder {
             int i1 = idxBuf.get(t * 3 + 1);
             int i2 = idxBuf.get(t * 3 + 2);
 
-            float cx = (srcPos.get(i0 * 3) + srcPos.get(i1 * 3) + srcPos.get(i2 * 3)) / 3f;
-            float cy = (srcPos.get(i0 * 3 + 1) + srcPos.get(i1 * 3 + 1) + srcPos.get(i2 * 3 + 1)) / 3f;
-            float cz = (srcPos.get(i0 * 3 + 2) + srcPos.get(i1 * 3 + 2) + srcPos.get(i2 * 3 + 2)) / 3f;
+            polyA.clear();
+            polyA.add(srcVerts[i0]);
+            polyA.add(srcVerts[i1]);
+            polyA.add(srcVerts[i2]);
 
-            if (predicate.include(cx, cy, cz)) {
-                newIndices.add(mapVert(i0, oldToNew, newToOld));
-                newIndices.add(mapVert(i1, oldToNew, newToOld));
-                newIndices.add(mapVert(i2, oldToNew, newToOld));
+            for (SignedBoundary boundary : boundaries) {
+                polyB.clear();
+                int count = polyA.size();
+                if (count < 3) {
+                    break;
+                }
+                for (int e = 0; e < count; e++) {
+                    ClipVert a = polyA.get(e);
+                    ClipVert b = polyA.get((e + 1) % count);
+                    float da = boundary.eval(a.pos.x, a.pos.y, a.pos.z);
+                    float db = boundary.eval(b.pos.x, b.pos.y, b.pos.z);
+                    boolean aIn = (da >= -1e-5f);
+                    boolean bIn = (db >= -1e-5f);
+
+                    if (aIn && bIn) {
+                        polyB.add(b);
+                    } else if (aIn) {
+                        float frac = FastMath.clamp(da / (da - db), 0.001f, 0.999f);
+                        polyB.add(interpolateClipVert(a, b, frac, boneComponents, weightComponents));
+                    } else if (bIn) {
+                        float frac = FastMath.clamp(da / (da - db), 0.001f, 0.999f);
+                        polyB.add(interpolateClipVert(a, b, frac, boneComponents, weightComponents));
+                        polyB.add(b);
+                    }
+                }
+                List<ClipVert> tmp = polyA;
+                polyA = polyB;
+                polyB = tmp;
+            }
+
+            if (polyA.size() < 3) {
+                continue;
+            }
+            int v0 = registerClipVert(polyA.get(0), weldedClipVerts, origPositions, origNormals, boneIndices, boneWeights);
+            for (int k = 1; k < polyA.size() - 1; k++) {
+                int v1 = registerClipVert(polyA.get(k), weldedClipVerts, origPositions, origNormals, boneIndices, boneWeights);
+                int v2 = registerClipVert(polyA.get(k + 1), weldedClipVerts, origPositions, origNormals, boneIndices, boneWeights);
+                if (v0 != v1 && v1 != v2 && v2 != v0) {
+                    newIndices.add(v0);
+                    newIndices.add(v1);
+                    newIndices.add(v2);
+                }
             }
         }
 
@@ -230,199 +337,142 @@ public final class SkinnedGarmentBuilder {
             return null;
         }
 
-        int baseVertCount = newToOld.size();
-        List<Vector3f> origPositions = new ArrayList<>(baseVertCount);
-        List<Vector3f> origNormals = new ArrayList<>(baseVertCount);
+        int baseVertCount = origPositions.size();
         List<Vector3f> positions = new ArrayList<>(baseVertCount);
-        List<int[]> boneIndices = new ArrayList<>(baseVertCount);
-        List<float[]> boneWeights = new ArrayList<>(baseVertCount);
 
-        for (int ni = 0; ni < baseVertCount; ni++) {
-            int oi = newToOld.get(ni);
-            Vector3f p = new Vector3f(srcPos.get(oi * 3), srcPos.get(oi * 3 + 1), srcPos.get(oi * 3 + 2));
-            Vector3f n = new Vector3f(srcNorm.get(oi * 3), srcNorm.get(oi * 3 + 1), srcNorm.get(oi * 3 + 2)).normalizeLocal();
-            origPositions.add(p);
-            origNormals.add(n);
-
+        // 2. Sculpt outward garment thickness + generous waist-overlap clearance so upper shirts NEVER clip leggings/trousers!
+        float overlapTopY = isFemale ? 1.00f : 1.02f;
+        for (int i = 0; i < baseVertCount; i++) {
+            Vector3f p = origPositions.get(i);
+            Vector3f n = origNormals.get(i);
             float localOffset = baseOffset;
-            if (isUpper && addStandingCollar) {
-                if (p.y < minY + 0.34f && Math.abs(p.x) < 0.24f) {
-                    localOffset *= 1.38f;
-                } else if (Math.abs(p.x) > 0.22f) {
-                    float armT = FastMath.clamp((Math.abs(p.x) - 0.22f) / Math.max(0.1f, sleeveX - 0.22f), 0f, 1f);
-                    localOffset *= (1.16f - 0.30f * armT);
+
+            if (isUpper) {
+                // Guarantee clean drape OUTSIDE waistband of trousers/leggings (prevents dark waist clipping holes!)
+                if (p.y < overlapTopY) {
+                    float hipT = FastMath.clamp((overlapTopY - p.y) / Math.max(0.05f, overlapTopY - minY), 0f, 1f);
+                    float minOverPants = addStandingCollar ? 0.0175f : 0.0145f;
+                    localOffset = Math.max(localOffset, FastMath.interpolateLinear(hipT, localOffset, minOverPants));
                 }
-            } else if (!isUpper && baseOffset >= 0.008f) {
+                if (addStandingCollar) {
+                    if (p.y < minY + 0.34f && Math.abs(p.x) < 0.24f) {
+                        localOffset = Math.max(localOffset, baseOffset * 1.40f);
+                    } else if (Math.abs(p.x) > 0.22f) {
+                        float armT = FastMath.clamp((Math.abs(p.x) - 0.22f) / Math.max(0.1f, sleeveX - 0.22f), 0f, 1f);
+                        localOffset *= (1.14f - 0.26f * armT);
+                    }
+                }
+            } else {
+                // Keep lower waistband snug under upper shirt hem while giving natural trouser drape on thighs/calves
                 float legT = FastMath.clamp((p.y - minY) / Math.max(0.1f, maxY - minY), 0f, 1f);
-                localOffset *= (0.72f + 0.56f * FastMath.sin(legT * FastMath.PI));
-                if (legT > 0.72f) {
-                    localOffset = Math.max(localOffset, baseOffset * 1.15f);
+                if (baseOffset >= 0.007f) {
+                    localOffset *= (0.76f + 0.44f * FastMath.sin(legT * FastMath.PI));
+                }
+                if (p.y > maxY - 0.08f) {
+                    float wbT = FastMath.clamp((p.y - (maxY - 0.08f)) / 0.08f, 0f, 1f);
+                    localOffset = Math.min(localOffset, FastMath.interpolateLinear(wbT, localOffset, 0.0052f));
                 }
             }
             positions.add(p.add(n.mult(localOffset)));
-
-            int[] bi = new int[boneComponents];
-            for (int k = 0; k < boneComponents; k++) {
-                bi[k] = readBoneIndex(srcBoneIdxData, boneIdxFmt, oi * boneComponents + k);
-            }
-            boneIndices.add(bi);
-
-            float[] bw = new float[weightComponents];
-            for (int k = 0; k < weightComponents; k++) {
-                bw[k] = srcWt.get(oi * weightComponents + k);
-            }
-            boneWeights.add(bw);
         }
 
-        // 2. Spatially-welded adjacency & open boundary detection
-        Map<Long, List<Integer>> spatialGroups = new HashMap<>();
-        int[] vertToGroup = new int[baseVertCount];
-        List<List<Integer>> groupMembers = new ArrayList<>();
-
-        for (int i = 0; i < baseVertCount; i++) {
-            long key = spatialKey(origPositions.get(i));
-            List<Integer> grp = spatialGroups.get(key);
-            if (grp == null) {
-                grp = new ArrayList<>();
-                spatialGroups.put(key, grp);
-                groupMembers.add(grp);
-            }
-            grp.add(i);
-        }
-        for (int g = 0; g < groupMembers.size(); g++) {
-            for (int vi : groupMembers.get(g)) {
-                vertToGroup[vi] = g;
-            }
-        }
-
-        int groupCount = groupMembers.size();
+        // 3. Topology adjacency & true open boundary edge detection
+        int groupCount = baseVertCount;
         @SuppressWarnings("unchecked")
-        Set<Integer>[] groupAdj = new HashSet[groupCount];
-        for (int g = 0; g < groupCount; g++) {
-            groupAdj[g] = new HashSet<>();
+        Set<Integer>[] adj = new HashSet[groupCount];
+        for (int i = 0; i < groupCount; i++) {
+            adj[i] = new HashSet<>();
         }
-
         Map<Long, Integer> edgeCount = new HashMap<>();
-        List<int[]> triGroupEdges = new ArrayList<>();
+        List<int[]> triEdges = new ArrayList<>(newIndices.size());
         for (int i = 0; i < newIndices.size(); i += 3) {
             int a = newIndices.get(i);
             int b = newIndices.get(i + 1);
             int c = newIndices.get(i + 2);
-            int ga = vertToGroup[a], gb = vertToGroup[b], gc = vertToGroup[c];
-            groupAdj[ga].add(gb); groupAdj[ga].add(gc);
-            groupAdj[gb].add(ga); groupAdj[gb].add(gc);
-            groupAdj[gc].add(ga); groupAdj[gc].add(gb);
-
-            incrementUndirectedEdge(edgeCount, ga, gb);
-            incrementUndirectedEdge(edgeCount, gb, gc);
-            incrementUndirectedEdge(edgeCount, gc, ga);
-            triGroupEdges.add(new int[]{a, b, ga, gb});
-            triGroupEdges.add(new int[]{b, c, gb, gc});
-            triGroupEdges.add(new int[]{c, a, gc, ga});
+            adj[a].add(b); adj[a].add(c);
+            adj[b].add(a); adj[b].add(c);
+            adj[c].add(a); adj[c].add(b);
+            incrementUndirectedEdge(edgeCount, a, b);
+            incrementUndirectedEdge(edgeCount, b, c);
+            incrementUndirectedEdge(edgeCount, c, a);
+            triEdges.add(new int[]{a, b});
+            triEdges.add(new int[]{b, c});
+            triEdges.add(new int[]{c, a});
         }
 
-        boolean[] isBoundaryGroup = new boolean[groupCount];
+        boolean[] isBoundary = new boolean[groupCount];
         List<int[]> boundaryEdges = new ArrayList<>();
-        for (int[] e : triGroupEdges) {
-            if (edgeCount.getOrDefault(undirectedKey(e[2], e[3]), 0) == 1) {
-                isBoundaryGroup[e[2]] = true;
-                isBoundaryGroup[e[3]] = true;
+        for (int[] e : triEdges) {
+            if (edgeCount.getOrDefault(undirectedKey(e[0], e[1]), 0) == 1) {
+                isBoundary[e[0]] = true;
+                isBoundary[e[1]] = true;
                 boundaryEdges.add(e);
             }
         }
 
-        // 2B. Snap boundary vertices smoothly onto crisp tailored hems, cuffs, and necklines (eliminates zigzag edges!)
-        float neckSnapWidth = addStandingCollar ? 0.075f : 0.088f;
-        for (int g = 0; g < groupCount; g++) {
-            if (!isBoundaryGroup[g]) {
-                continue;
-            }
-            int rep = groupMembers.get(g).get(0);
-            Vector3f p = positions.get(rep).clone();
-            if (isUpper) {
-                if (p.y < minY + 0.055f) {
-                    p.y = minY; // Razor-straight horizontal waist hem!
-                } else if (Math.abs(p.x) > sleeveX - 0.055f && sleeveX > 0.25f) {
-                    p.x = Math.signum(p.x) * sleeveX; // Crisp sleeve cuff!
-                } else if (p.y > maxY - 0.085f && Math.abs(p.x) < neckSnapWidth) {
-                    p.y = upperNeckLimitY(p.x, p.z, maxY, isFemale, addStandingCollar); // Smooth curved neckline!
-                }
-            } else {
-                if (p.y < minY + 0.055f) {
-                    p.y = minY; // Crisp ankle/short cuff!
-                } else if (p.y > maxY - 0.055f) {
-                    p.y = maxY; // Crisp horizontal waistband!
-                }
-            }
-            for (int vi : groupMembers.get(g)) {
-                positions.get(vi).set(p);
-            }
-        }
-
-        // 3. Spatially-welded Laplacian drape smoothing (smooths out bare abs/ribcage while enforcing clearance)
-        float minClearance = Math.max(0.0042f, baseOffset * 0.72f);
+        // 4. Laplacian drape smoothing with strict minimum clearance (including trouser overlap clearance!)
         for (int pass = 0; pass < smoothPasses; pass++) {
-            Vector3f[] groupPos = new Vector3f[groupCount];
-            for (int g = 0; g < groupCount; g++) {
-                groupPos[g] = positions.get(groupMembers.get(g).get(0)).clone();
-            }
-            Vector3f[] nextGroupPos = new Vector3f[groupCount];
-            for (int g = 0; g < groupCount; g++) {
-                if (isBoundaryGroup[g] || groupAdj[g].isEmpty()) {
-                    nextGroupPos[g] = groupPos[g];
+            Vector3f[] nextPos = new Vector3f[groupCount];
+            for (int i = 0; i < groupCount; i++) {
+                Vector3f cur = positions.get(i);
+                if (isBoundary[i] || adj[i].isEmpty()) {
+                    nextPos[i] = cur.clone();
                     continue;
                 }
                 Vector3f avg = new Vector3f();
-                for (int nb : groupAdj[g]) {
-                    avg.addLocal(groupPos[nb]);
+                for (int nb : adj[i]) {
+                    avg.addLocal(positions.get(nb));
                 }
-                avg.multLocal(1f / groupAdj[g].size());
-                Vector3f smoothed = new Vector3f().interpolateLocal(groupPos[g], avg, 0.42f);
+                avg.multLocal(1f / adj[i].size());
+                Vector3f smoothed = new Vector3f().interpolateLocal(cur, avg, 0.38f);
 
-                int rep = groupMembers.get(g).get(0);
-                Vector3f origP = origPositions.get(rep);
-                Vector3f origN = origNormals.get(rep);
+                Vector3f origP = origPositions.get(i);
+                Vector3f origN = origNormals.get(i);
+                float reqClearance = Math.max(0.0040f, baseOffset * 0.78f);
+                if (isUpper && origP.y < overlapTopY) {
+                    float hipT = FastMath.clamp((overlapTopY - origP.y) / Math.max(0.05f, overlapTopY - minY), 0f, 1f);
+                    float minOverPants = addStandingCollar ? 0.0170f : 0.0140f;
+                    reqClearance = Math.max(reqClearance, FastMath.interpolateLinear(hipT, reqClearance, minOverPants));
+                }
                 float clearance = smoothed.subtract(origP).dot(origN);
-                if (clearance < minClearance) {
-                    smoothed.addLocal(origN.mult(minClearance - clearance));
+                if (clearance < reqClearance) {
+                    smoothed.addLocal(origN.mult(reqClearance - clearance));
                 }
-                nextGroupPos[g] = smoothed;
+                nextPos[i] = smoothed;
             }
-            for (int g = 0; g < groupCount; g++) {
-                for (int vi : groupMembers.get(g)) {
-                    positions.get(vi).set(nextGroupPos[g]);
-                }
+            for (int i = 0; i < groupCount; i++) {
+                positions.get(i).set(nextPos[i]);
             }
         }
 
-        // 4. Extrude smooth 3D standing collar on tracksuit jacket + clean inward thickness rims
+        // 5. Extrude tailored 3D standing collar on tracksuit jacket + clean folded fabric thickness rims on ALL boundaries
         if (addStandingCollar) {
             Map<Integer, Integer> neckRingOuter = new HashMap<>();
             Map<Integer, Integer> neckRingInner = new HashMap<>();
             Map<Integer, Integer> hemMap = new HashMap<>();
             for (int[] e : boundaryEdges) {
                 int va = e[0], vb = e[1];
-                Vector3f pa = positions.get(va);
-                Vector3f pb = positions.get(vb);
-                boolean isNeckEdge = pa.y > (maxY - 0.08f) && pb.y > (maxY - 0.08f)
-                        && Math.abs(pa.x) < 0.115f && Math.abs(pb.x) < 0.115f;
+                Vector3f pa = origPositions.get(va);
+                Vector3f pb = origPositions.get(vb);
+                boolean isNeckEdge = pa.y > (maxY - 0.05f) && pb.y > (maxY - 0.05f)
+                        && Math.abs(pa.x) < 0.11f && Math.abs(pb.x) < 0.11f;
                 if (isNeckEdge) {
                     int oa = getOrExtrudeCollar(va, neckRingOuter, positions, origNormals, boneIndices, boneWeights,
-                            0.040f, 0.004f);
+                            0.042f, 0.0035f);
                     int ob = getOrExtrudeCollar(vb, neckRingOuter, positions, origNormals, boneIndices, boneWeights,
-                            0.040f, 0.004f);
+                            0.042f, 0.0035f);
                     newIndices.add(va); newIndices.add(vb); newIndices.add(ob);
                     newIndices.add(va); newIndices.add(ob); newIndices.add(oa);
 
                     int ia = getOrExtrudeCollar(va, neckRingInner, positions, origNormals, boneIndices, boneWeights,
-                            0.034f, -0.008f);
+                            0.036f, -0.007f);
                     int ib = getOrExtrudeCollar(vb, neckRingInner, positions, origNormals, boneIndices, boneWeights,
-                            0.034f, -0.008f);
+                            0.036f, -0.007f);
                     newIndices.add(oa); newIndices.add(ob); newIndices.add(ib);
                     newIndices.add(oa); newIndices.add(ib); newIndices.add(ia);
                 } else {
-                    int ta = getOrExtrudeHem(va, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0075f);
-                    int tb = getOrExtrudeHem(vb, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0075f);
+                    int ta = getOrExtrudeHem(va, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0065f);
+                    int tb = getOrExtrudeHem(vb, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0065f);
                     newIndices.add(va); newIndices.add(vb); newIndices.add(tb);
                     newIndices.add(va); newIndices.add(tb); newIndices.add(ta);
                 }
@@ -431,19 +481,17 @@ public final class SkinnedGarmentBuilder {
             Map<Integer, Integer> hemMap = new HashMap<>();
             for (int[] e : boundaryEdges) {
                 int va = e[0], vb = e[1];
-                int ta = getOrExtrudeHem(va, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0055f);
-                int tb = getOrExtrudeHem(vb, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0055f);
+                int ta = getOrExtrudeHem(va, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0052f);
+                int tb = getOrExtrudeHem(vb, hemMap, positions, origNormals, boneIndices, boneWeights, -0.0052f);
                 newIndices.add(va); newIndices.add(vb); newIndices.add(tb);
                 newIndices.add(va); newIndices.add(tb); newIndices.add(ta);
             }
         }
 
-        // 5. Recompute smooth vertex normals across welded garment shell
+        // 6. Recompute smooth welded vertex normals across the tailored garment shell
         Vector3f[] smoothNormals = computeSmoothNormals(positions, newIndices);
 
-        // 6. Seam-free UV mapping (no 0/1 cylindrical wrap glitches!):
-        //    Duplicate triangles cleanly per-region (front panel vs back panel vs sleeve) only when straddling z=0,
-        //    mapping front center to u=0.25 (zipper) and back center to u=0.75 (clean solid back) and sleeves to outer stripe!
+        // 7. Seam-free front/back/sleeve UV projection
         float uvMinY = minY;
         float uvMaxY = addStandingCollar ? (maxY + 0.045f) : (isUpper ? maxY + 0.07f : maxY);
         float uvSpanY = Math.max(0.1f, uvMaxY - uvMinY);
@@ -463,7 +511,7 @@ public final class SkinnedGarmentBuilder {
             Vector3f p0 = positions.get(i0), p1 = positions.get(i1), p2 = positions.get(i2);
             float avgZ = (p0.z + p1.z + p2.z) / 3f;
             float avgAbsX = (Math.abs(p0.x) + Math.abs(p1.x) + Math.abs(p2.x)) / 3f;
-            int region; // 0 = front torso/legs, 1 = back torso/legs, 2 = sleeve
+            int region;
             if (isUpper && avgAbsX > 0.215f) {
                 region = 2;
             } else {
@@ -477,7 +525,107 @@ public final class SkinnedGarmentBuilder {
                     boneIndices, boneWeights, splitCache, outPosList, outNormList, outUvList, outBiList, outBwList));
         }
 
-        // 7. Pack final GPU-skinned jME Mesh
+        return packSkinnedMesh(outPosList, outNormList, outUvList, outBiList, outBwList, outIdxList,
+                boneIdxFmt, boneComponents, weightComponents, source.getMaxNumWeights());
+    }
+
+    private static ClipVert interpolateClipVert(ClipVert a, ClipVert b, float t, int boneComps, int weightComps) {
+        Vector3f pos = new Vector3f().interpolateLocal(a.pos, b.pos, t);
+        Vector3f norm = new Vector3f().interpolateLocal(a.norm, b.norm, t).normalizeLocal();
+
+        // Merge bone influences from both endpoints and keep top boneComps weights normalized cleanly
+        int[] mergedIdx = new int[boneComps * 2];
+        float[] mergedWt = new float[boneComps * 2];
+        int mergedCount = 0;
+
+        float wa = 1.0f - t;
+        float wb = t;
+        for (int k = 0; k < Math.min(boneComps, weightComps); k++) {
+            mergedCount = addBoneInfluence(mergedIdx, mergedWt, mergedCount, a.boneIdx[k], a.boneWt[k] * wa);
+            mergedCount = addBoneInfluence(mergedIdx, mergedWt, mergedCount, b.boneIdx[k], b.boneWt[k] * wb);
+        }
+
+        // Select top weights descending
+        int[] outIdx = new int[boneComps];
+        float[] outWt = new float[weightComps];
+        boolean[] used = new boolean[mergedCount];
+        float sum = 0f;
+        int slots = Math.min(boneComps, weightComps);
+        for (int s = 0; s < slots; s++) {
+            int best = -1;
+            float bestW = 0f;
+            for (int m = 0; m < mergedCount; m++) {
+                if (!used[m] && mergedWt[m] > bestW) {
+                    bestW = mergedWt[m];
+                    best = m;
+                }
+            }
+            if (best >= 0) {
+                used[best] = true;
+                outIdx[s] = mergedIdx[best];
+                outWt[s] = bestW;
+                sum += bestW;
+            }
+        }
+        if (sum > 1e-5f) {
+            for (int s = 0; s < slots; s++) {
+                outWt[s] /= sum;
+            }
+        } else {
+            outIdx[0] = a.boneIdx[0];
+            outWt[0] = 1.0f;
+        }
+        return new ClipVert(pos, norm, outIdx, outWt);
+    }
+
+    private static int addBoneInfluence(int[] idxArr, float[] wtArr, int count, int boneId, float weight) {
+        if (weight <= 1e-5f) {
+            return count;
+        }
+        for (int i = 0; i < count; i++) {
+            if (idxArr[i] == boneId) {
+                wtArr[i] += weight;
+                return count;
+            }
+        }
+        if (count < idxArr.length) {
+            idxArr[count] = boneId;
+            wtArr[count] = weight;
+            return count + 1;
+        }
+        return count;
+    }
+
+    private static int registerClipVert(ClipVert cv,
+                                        Map<Long, Integer> weldedCache,
+                                        List<Vector3f> origPositions,
+                                        List<Vector3f> origNormals,
+                                        List<int[]> boneIndices,
+                                        List<float[]> boneWeights) {
+        long key = spatialKey(cv.pos);
+        Integer existing = weldedCache.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        int idx = origPositions.size();
+        origPositions.add(cv.pos.clone());
+        origNormals.add(cv.norm.clone());
+        boneIndices.add(cv.boneIdx);
+        boneWeights.add(cv.boneWt);
+        weldedCache.put(key, idx);
+        return idx;
+    }
+
+    private static Mesh packSkinnedMesh(List<Vector3f> outPosList,
+                                        List<Vector3f> outNormList,
+                                        List<float[]> outUvList,
+                                        List<int[]> outBiList,
+                                        List<float[]> outBwList,
+                                        List<Integer> outIdxList,
+                                        VertexBuffer.Format boneIdxFmt,
+                                        int boneComponents,
+                                        int weightComponents,
+                                        int sourceMaxWeights) {
         int finalVertCount = outPosList.size();
         Mesh garment = new Mesh();
         FloatBuffer outPos = BufferUtils.createFloatBuffer(finalVertCount * 3);
@@ -588,20 +736,13 @@ public final class SkinnedGarmentBuilder {
             idxArray[i] = outIdxList.get(i);
         }
         garment.setBuffer(VertexBuffer.Type.Index, 3, BufferUtils.createIntBuffer(idxArray));
-        garment.setMaxNumWeights(Math.max(1, source.getMaxNumWeights()));
+        garment.setMaxNumWeights(Math.max(1, sourceMaxWeights));
 
         garment.updateBound();
         garment.updateCounts();
         return garment;
     }
 
-    /**
-     * Seam-free garment UV layout:
-     * - Upper front panel (region 0): u in [0.04..0.46], front zipper center at u = 0.25
-     * - Upper back panel (region 1):  u in [0.54..0.96], clean solid back center at u = 0.75 (NO zipper!)
-     * - Upper sleeves (region 2):     u in [0.76..0.98], top ridge of arm maps to u = 0.87 (clean narrow outer stripe!)
-     * - Lower front/back panels:      front u in [0.04..0.46], back u in [0.54..0.96], outer thigh/calf edge at u ~ 0.06 / 0.44 / 0.56 / 0.94
-     */
     private static int emitRegionVert(int srcIdx, int region, boolean isUpper, float uvMinY, float uvSpanY,
                                       List<Vector3f> positions, Vector3f[] normals,
                                       List<int[]> boneIndices, List<float[]> boneWeights,
@@ -617,18 +758,15 @@ public final class SkinnedGarmentBuilder {
         float u;
         float v;
         if (isUpper && region == 2) {
-            // Dedicated sleeve UV strip in u in [0.85..0.98] (completely separate from back torso [0.52..0.82])
             float armY = FastMath.clamp((p.y - 1.37f) / 0.14f, -1f, 1f);
             float armZ = FastMath.clamp(p.z / 0.09f, -1f, 1f);
             u = (armY >= 0.25f) ? (0.915f + armZ * 0.055f) : (0.67f + armZ * 0.04f);
             v = FastMath.clamp((Math.abs(p.x) - 0.20f) / 0.48f, 0.08f, 0.85f);
         } else if (isUpper) {
             float nx = FastMath.clamp(p.x / 0.24f, -1f, 1f);
-            // Front torso u in [0.05..0.45] (zipper at 0.25), Back torso u in [0.52..0.82] (center at 0.67, zero overlap with sleeves!)
             u = (region == 0) ? (0.25f + nx * 0.20f) : (0.67f - nx * 0.15f);
             v = FastMath.clamp((p.y - uvMinY) / uvSpanY, 0f, 1f);
         } else {
-            // Lower garment: map outer side of each leg toward panel outer edges (u near 0.06 / 0.44 / 0.56 / 0.94)
             float nx = FastMath.clamp(p.x / 0.21f, -1f, 1f);
             u = (region == 0) ? (0.25f + nx * 0.20f) : (0.75f - nx * 0.20f);
             v = FastMath.clamp((p.y - uvMinY) / uvSpanY, 0f, 1f);
@@ -721,17 +859,6 @@ public final class SkinnedGarmentBuilder {
             }
         }
         return acc;
-    }
-
-    private static int mapVert(int oldIdx, Map<Integer, Integer> oldToNew, List<Integer> newToOld) {
-        Integer mapped = oldToNew.get(oldIdx);
-        if (mapped != null) {
-            return mapped;
-        }
-        int next = newToOld.size();
-        oldToNew.put(oldIdx, next);
-        newToOld.add(oldIdx);
-        return next;
     }
 
     private static int readBoneIndex(Buffer buf, VertexBuffer.Format fmt, int pos) {

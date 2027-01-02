@@ -631,31 +631,92 @@ public final class GymEquipmentBuilder {
     }
 
     // =========================================================================
-    // 12. PEC DECK / REAR DELT FLY MACHINE
+    // 12. PEC DECK / BUTTERFLY CHEST FLY MACHINE (Dynamic Pivoting Arms & Weight Stack)
     // =========================================================================
     private Node buildPecDeckMachine(String name, float x, float z, float rotY) {
         Node node = new Node(name);
         node.setLocalTranslation(x, 0f, z);
         node.setLocalRotation(new Quaternion().fromAngleAxis(rotY, Vector3f.UNIT_Y));
 
-        addWeightStackTower(node, 0f, -0.46f, 2.04f);
+        // Rear selectorized weight tower with dynamic sliding "WeightStackMoving" plate carriage
+        Node tower = new Node("PecWeightTower");
+        tower.setLocalTranslation(0f, 0f, -0.46f);
+        addBox(tower, "StackBase", 0.56f, 0.08f, 0.42f, 0f, 0.04f, 0f, mats.powderCoatedBlack);
+        addBox(tower, "StackTop", 0.56f, 0.08f, 0.42f, 0f, 2.00f, 0f, mats.powderCoatedBlack);
+        addBox(tower, "ShroudL", 0.05f, 2.04f, 0.40f, -0.26f, 1.02f, 0f, mats.powderCoatedBlack);
+        addBox(tower, "ShroudR", 0.05f, 2.04f, 0.40f, 0.26f, 1.02f, 0f, mats.powderCoatedBlack);
+        addBox(tower, "ShroudBack", 0.52f, 1.88f, 0.03f, 0f, 1.02f, -0.19f, mats.gunmetalSteel);
+        addCylinderY(tower, "GuideRodL", 0.014f, 1.88f, -0.14f, 1.02f, 0f, mats.polishedChrome);
+        addCylinderY(tower, "GuideRodR", 0.014f, 1.88f, 0.14f, 1.02f, 0f, mats.polishedChrome);
+        // Static bottom plates + sliding upper selected stack ("WeightStackMoving")
+        addBox(tower, "WeightStackBase", 0.42f, 0.52f, 0.24f, 0f, 0.34f, 0f, mats.powderCoatedBlack);
+        Node movingStack = new Node("WeightStackMoving");
+        movingStack.setLocalTranslation(0f, 0f, 0f);
+        addBox(movingStack, "MovingPlates", 0.42f, 0.68f, 0.24f, 0f, 0.96f, 0f, mats.powderCoatedBlack);
+        addBox(movingStack, "MovingLabels", 0.41f, 0.66f, 0.01f, 0f, 0.96f, 0.125f, mats.weightStackFront);
+        addCylinderY(movingStack, "SelectorRod", 0.015f, 0.34f, 0f, 1.46f, 0f, mats.polishedChrome);
+        addBox(movingStack, "SelectorPin", 0.036f, 0.036f, 0.085f, 0f, 0.80f, 0.15f, mats.accentCrimson);
+        tower.attachChild(movingStack);
+        node.attachChild(tower);
 
-        addBox(node, "BaseH", 0.96f, 0.08f, 1.24f, 0f, 0.04f, 0.06f, mats.powderCoatedBlack);
-        addBox(node, "SeatCol", 0.09f, 0.48f, 0.09f, 0f, 0.28f, 0.38f, mats.polishedChrome);
-        addBox(node, "SeatPad", 0.36f, 0.08f, 0.36f, 0f, 0.54f, 0.38f, mats.leatherBlack);
-        addBox(node, "BackPad", 0.32f, 0.84f, 0.09f, 0f, 0.96f, 0.14f, mats.leatherBlack);
+        // Main floor frame (compact front edge at z=+0.50 so seated feet plant 100% flat on gym floor with zero ankle overlap!),
+        // ergonomic seated pad (top y = 0.48m), and vertical backrest (front z = 0.195m)
+        addBox(node, "BaseH", 0.92f, 0.08f, 1.06f, 0f, 0.04f, -0.03f, mats.powderCoatedBlack);
+        addBox(node, "BackPost", 0.08f, 1.88f, 0.08f, 0f, 0.96f, 0.06f, mats.powderCoatedBlack);
+        addBox(node, "SeatCol", 0.09f, 0.40f, 0.09f, 0f, 0.24f, 0.38f, mats.polishedChrome);
+        addBox(node, "SeatPopPin", 0.036f, 0.036f, 0.055f, 0f, 0.24f, 0.445f, mats.accentCrimson);
+        addBox(node, "SeatPad", 0.38f, 0.08f, 0.38f, 0f, 0.44f, 0.38f, mats.leatherBlack);
+        addBox(node, "BackPad", 0.34f, 0.86f, 0.09f, 0f, 0.90f, 0.15f, mats.leatherBlack);
+        // Commercial spec & adjustment placard on tower top shroud
+        addBox(tower, "SpecPlaque", 0.38f, 0.18f, 0.012f, 0f, 1.78f, 0.205f, mats.equipmentSpecPlaque);
+        addCylinderZ(tower, "ShroudBoltL", 0.012f, 0.014f, -0.22f, 1.94f, 0.206f, mats.polishedChrome);
+        addCylinderZ(tower, "ShroudBoltR", 0.012f, 0.014f, 0.22f, 1.94f, 0.206f, mats.polishedChrome);
 
-        // Overhead dual cam discs & twin curved fly arms extending outward
-        addBox(node, "OverheadT", 0.94f, 0.09f, 0.14f, 0f, 1.94f, 0.16f, mats.powderCoatedBlack);
+        // Overhead cantilevered cam bridge placing dual pivots directly above seated shoulders (±0.26m, 1.88m, 0.34m)
+        addBox(node, "OverheadSpine", 0.12f, 0.09f, 0.86f, 0f, 1.96f, -0.04f, mats.powderCoatedBlack);
+        addBox(node, "OverheadT", 0.66f, 0.09f, 0.14f, 0f, 1.96f, 0.34f, mats.powderCoatedBlack);
+        addCableSegment(node, "PecCable", new Vector3f(0f, 1.62f, -0.46f), new Vector3f(0f, 1.95f, 0.34f));
+
+        // Articulated Left (+1) and Right (-1) Fly Arm Pivot Assemblies (rotated cleanly by PecDeckController!)
+        // Commercial lateral drop-column design: vertical column sits 7cm OUTSIDE the grip with medial C-brackets,
+        // giving 100% unrestricted forearm/wrist clearance from open stretch through full peak contraction!
         for (float side : new float[]{-1f, 1f}) {
-            float cx = side * 0.40f;
-            addCylinderY(node, "TopCam_" + side, 0.12f, 0.05f, cx, 1.88f, 0.16f, mats.accentCrimson);
-            addBox(node, "FlyArmTop_" + side, 0.28f, 0.05f, 0.05f, cx + side * 0.14f, 1.82f, 0.24f, mats.gunmetalSteel);
-            addBox(node, "FlyArmDrop_" + side, 0.05f, 0.92f, 0.05f, cx + side * 0.26f, 1.38f, 0.32f, mats.gunmetalSteel);
-            addCylinderY(node, "FlyGrip_" + side, 0.022f, 0.26f, cx + side * 0.26f, 1.04f, 0.36f, mats.rubberGrip);
-            addBox(node, "ForearmPad_" + side, 0.10f, 0.34f, 0.08f, cx + side * 0.22f, 1.12f, 0.24f, mats.leatherOxblood);
+            String suffix = (side > 0f) ? "L" : "R";
+            Node armPivot = new Node("FlyArmPivot_" + suffix);
+            armPivot.setLocalTranslation(side * 0.26f, 1.88f, 0.34f);
+
+            // Overhead crimson cam disc & vertical pivot shaft
+            addCylinderY(armPivot, "TopCam_" + suffix, 0.115f, 0.05f, 0f, 0f, 0f, mats.accentCrimson);
+            addCylinderY(armPivot, "CamCap_" + suffix, 0.042f, 0.08f, 0f, 0.02f, 0f, mats.polishedChrome);
+
+            // Horizontal sweep boom extending from pivot (0, -0.05, 0) to outer vertical drop column (side*0.44, -0.05, +0.12)
+            float colX = side * 0.44f;
+            float gripX = side * 0.37f;
+            float gz = 0.12f;
+            float armLen = FastMath.sqrt(colX * colX + gz * gz);
+            float armAngle = FastMath.atan2(gz, colX);
+            Node topBoom = new Node("FlyArmTop_" + suffix);
+            topBoom.setLocalTranslation(colX * 0.5f, -0.05f, gz * 0.5f);
+            topBoom.setLocalRotation(new Quaternion().fromAngleAxis(-armAngle, Vector3f.UNIT_Y));
+            addBox(topBoom, "BoomBar_" + suffix, armLen + 0.04f, 0.052f, 0.052f, 0f, 0f, 0f, mats.gunmetalSteel);
+            armPivot.attachChild(topBoom);
+
+            // Outer vertical steel drop column (7cm lateral of handle -> zero forearm clipping at any fly angle!)
+            addBox(armPivot, "FlyArmDrop_" + suffix, 0.048f, 0.92f, 0.048f, colX, -0.49f, gz, mats.gunmetalSteel);
+            // Medial C-brackets supporting the vertical rubber grip handle cleanly inside the drop column
+            float midX = (colX + gripX) * 0.5f;
+            addBox(armPivot, "GripBracketTop_" + suffix, 0.095f, 0.032f, 0.038f, midX, -0.655f, gz, mats.powderCoatedBlack);
+            addBox(armPivot, "GripBracketBot_" + suffix, 0.095f, 0.032f, 0.038f, midX, -0.935f, gz, mats.powderCoatedBlack);
+            // Vertical knurled rubber fly grip handle (local (side*0.37, -0.795, 0.12) -> world Y = 1.085m!)
+            addCylinderY(armPivot, "FlyGrip_" + suffix, 0.022f, 0.28f, gripX, -0.795f, gz, mats.rubberGrip);
+            // Chrome end collars on handle
+            addCylinderY(armPivot, "GripCapTop_" + suffix, 0.026f, 0.018f, gripX, -0.655f, gz, mats.polishedChrome);
+            addCylinderY(armPivot, "GripCapBot_" + suffix, 0.026f, 0.018f, gripX, -0.935f, gz, mats.polishedChrome);
+            // Sleek oxblood bumper cushion mounted on the OUTER face of the vertical drop column
+            addBox(armPivot, "ForearmPad_" + suffix, 0.045f, 0.30f, 0.068f, colX + side * 0.042f, -0.795f, gz, mats.leatherOxblood);
+
+            node.attachChild(armPivot);
         }
-        addCableSegment(node, "PecCable", new Vector3f(0f, 1.50f, -0.46f), new Vector3f(0f, 1.92f, 0.16f));
 
         return node;
     }
@@ -1069,6 +1130,10 @@ public final class GymEquipmentBuilder {
         addBox(tower, "WeightStackLabels", 0.41f, 1.22f, 0.01f, 0f, 0.72f, 0.125f, mats.weightStackFront);
         addCylinderY(tower, "SelectorRod", 0.015f, 0.36f, 0f, 1.50f, 0f, mats.polishedChrome);
         addBox(tower, "SelectorPin", 0.035f, 0.035f, 0.08f, 0f, 0.86f, 0.15f, mats.accentCrimson);
+        // Commercial machine spec/instruction placard & machined shroud bolts
+        addBox(tower, "SpecPlaque", 0.38f, 0.18f, 0.012f, 0f, height - 0.22f, 0.205f, mats.equipmentSpecPlaque);
+        addCylinderZ(tower, "ShroudBoltL", 0.011f, 0.014f, -0.22f, height - 0.08f, 0.206f, mats.polishedChrome);
+        addCylinderZ(tower, "ShroudBoltR", 0.011f, 0.014f, 0.22f, height - 0.08f, 0.206f, mats.polishedChrome);
 
         parent.attachChild(tower);
     }

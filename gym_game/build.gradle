@@ -42,6 +42,8 @@ sourceSets {
 application {
     mainClass = 'com.irontitan.jme.IronTitan3DApp'
     applicationDefaultJvmArgs = [
-        '--enable-native-access=ALL-UNNAMED'
+        '--enable-native-access=ALL-UNNAMED',
+        '-Xms256m',
+        '-Xmx1024m'
     ]
 }

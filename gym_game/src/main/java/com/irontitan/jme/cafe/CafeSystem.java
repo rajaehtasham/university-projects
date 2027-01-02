@@ -49,6 +49,7 @@ public final class CafeSystem {
     private CafeDrinkType heldDrink = null;
     private int sipsRemaining = 0;
     private Node activeDrinkNode = null;
+    private PlayerModel activeDrinkModel = null;
     private float standingSipTimer = 0f;
 
     private SeatPhase seatPhase = SeatPhase.NONE;
@@ -204,12 +205,15 @@ public final class CafeSystem {
         if (activeDrinkNode == null || model == null) {
             return;
         }
+        this.activeDrinkModel = model;
         Node handR = model.getAttachmentsNode("hand_r");
         if (handR != null) {
-            // Seat vessel snugly inside right palm grip, angled slightly toward lips during sips
-            activeDrinkNode.setLocalTranslation(-0.005f, 0.072f, 0.032f);
-            activeDrinkNode.setLocalRotation(new Quaternion().fromAngles(-0.22f, 0f, 0f));
+            // Align bottle vertical (+Y) with hand_r +Z (thumb-side up, pinky-side down) and seat
+            // snugly against the palm (-X) inside the curled fingers so spout aims naturally at mouth
+            activeDrinkNode.setLocalTranslation(-0.056f, 0.088f, -0.012f);
+            activeDrinkNode.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_X));
             handR.attachChild(activeDrinkNode);
+            model.getAnimController().setRightHandHoldDrink(true);
         }
     }
 
@@ -217,6 +221,11 @@ public final class CafeSystem {
         if (activeDrinkNode != null) {
             activeDrinkNode.removeFromParent();
             activeDrinkNode = null;
+        }
+        if (activeDrinkModel != null) {
+            activeDrinkModel.getAnimController().setRightHandHoldDrink(false);
+            activeDrinkModel.getAnimController().stopStandingDrinkSequence();
+            activeDrinkModel = null;
         }
         heldDrink = null;
         sipsRemaining = 0;
@@ -268,9 +277,9 @@ public final class CafeSystem {
             return "Taking a sip of " + heldDrink.getDisplayName() + "...";
         }
         if (seatPhase == SeatPhase.NONE && standingSipTimer <= 0f) {
-            standingSipTimer = 2.0f;
+            standingSipTimer = 2.4f;
             attachDrinkToRightHand(model);
-            model.triggerAction(AnimState.DRINKING, 2.0f);
+            model.getAnimController().startStandingDrinkSequence(2.4f);
             SoundFX.playDrink();
             return applyOneSipEffects(stats);
         }
@@ -303,10 +312,11 @@ public final class CafeSystem {
             case SEATING -> {
                 float t = smoothStep(seatTimer / 0.55f);
                 anim.setManualPoseMode(true);
+                anim.setManualBlendRate(14.0f);
                 seatPosScratch.interpolateLocal(seatStartPos, activeSeat.getActivePos(), t);
                 float yaw = lerpAngle(seatStartYaw, activeSeat.getActiveYaw(), t);
                 model.setRootTransform(seatPosScratch, yaw, 0f);
-                applySeatedDrinkPose(anim, t, 0f, isHoldingDrink() ? 1f : 0f);
+                applySeatedDrinkPose(anim, t, 0f, 0f, isHoldingDrink() ? 1f : 0f);
                 if (t >= 1f) {
                     seatTimer = 0f;
                     // Automatically begin drinking first sip if holding a freshly ordered drink!
@@ -320,51 +330,57 @@ public final class CafeSystem {
             }
             case SEATED_IDLE -> {
                 anim.setManualPoseMode(true);
+                anim.setManualBlendRate(14.0f);
                 model.setRootTransform(activeSeat.getActivePos(), activeSeat.getActiveYaw(), 0f);
-                applySeatedDrinkPose(anim, 1f, 0f, isHoldingDrink() ? 1f : 0f);
+                applySeatedDrinkPose(anim, 1f, 0f, 0f, isHoldingDrink() ? 1f : 0f);
             }
             case DRINKING_SIP -> {
-                // Realistic 4-stage drinking curve over 2.4 seconds:
-                // 0.00..0.30: Pick up drink smoothly toward mouth
-                // 0.30..0.65: Tilt head & drink at mouth (applies sip vitals + SoundFX.playDrink!)
-                // 0.65..1.00: Lower drink gently back to resting table/counter height
-                float dur = 2.4f;
+                // Realistic 4-stage IK drinking sequence over 2.6 seconds:
+                // Stage 1 -> 2 (0.00..0.30): Raise bottle smoothly along curved arc toward mouth
+                // Stage 3      (0.30..0.68): Align spout at lips, tilt bottle & head gently back, sip
+                // Stage 4      (0.68..1.00): Untilt bottle, move away from face, lower smoothly to rest
+                float dur = 2.6f;
                 float p = FastMath.clamp(seatTimer / dur, 0f, 1f);
-                float lift;
+                float raise01;
+                float tilt01;
                 if (p < 0.30f) {
-                    lift = smoothStep(p / 0.30f);
-                } else if (p < 0.65f) {
-                    lift = 1.0f;
-                    if (!sipEffectApplied) {
+                    raise01 = smoothStep(p / 0.30f);
+                    tilt01 = raise01 * 0.25f;
+                } else if (p < 0.68f) {
+                    raise01 = 1.0f;
+                    tilt01 = 0.25f + 0.75f * smoothStep((p - 0.30f) / 0.14f);
+                    if (!sipEffectApplied && p >= 0.36f) {
                         sipEffectApplied = true;
                         SoundFX.playDrink();
                         notification = applyOneSipEffects(stats);
                     }
                 } else {
-                    lift = 1.0f - smoothStep((p - 0.65f) / 0.35f);
+                    float down = 1.0f - smoothStep((p - 0.68f) / 0.32f);
+                    raise01 = down;
+                    tilt01 = down * down;
                 }
 
                 anim.setManualPoseMode(true);
+                anim.setManualBlendRate(18.0f);
                 model.setRootTransform(activeSeat.getActivePos(), activeSeat.getActiveYaw(), 0f);
-                applySeatedDrinkPose(anim, 1f, lift, isHoldingDrink() || lift > 0.05f ? 1f : 0f);
+                applySeatedDrinkPose(anim, 1f, raise01, tilt01, isHoldingDrink() || raise01 > 0.05f ? 1f : 0f);
 
                 if (p >= 1f) {
                     seatTimer = 0f;
                     if (sipsRemaining <= 0) {
                         clearDrinkProp();
-                        seatPhase = SeatPhase.SEATED_IDLE;
-                    } else {
-                        seatPhase = SeatPhase.SEATED_IDLE;
                     }
+                    seatPhase = SeatPhase.SEATED_IDLE;
                 }
             }
             case STANDING_UP -> {
                 float t = smoothStep(seatTimer / 0.50f);
                 anim.setManualPoseMode(true);
+                anim.setManualBlendRate(12.0f);
                 Vector3f exitPos = activeSeat.getApproachPos();
                 seatPosScratch.interpolateLocal(activeSeat.getActivePos(), exitPos, t);
                 model.setRootTransform(seatPosScratch, activeSeat.getActiveYaw(), 0f);
-                applySeatedDrinkPose(anim, 1f - t, 0f, isHoldingDrink() ? 1f : 0f);
+                applySeatedDrinkPose(anim, 1f - t, 0f, 0f, isHoldingDrink() ? 1f : 0f);
                 if (t >= 1f) {
                     player.getPosition().set(exitPos.x, 0f, exitPos.z);
                     reservations.release(activeSeat.getId(), EquipmentReservationManager.PLAYER_ID);
@@ -410,7 +426,7 @@ public final class CafeSystem {
     }
 
     private void applySeatedDrinkPose(CharacterAnimationController anim,
-                                      float sitBlend, float sipLift, float holdingBlend) {
+                                      float sitBlend, float raise01, float tilt01, float holdingBlend) {
         // Seated lower body (thighs horizontal, calves vertical, feet planted!)
         anim.setPelvisDrop(0.44f * sitBlend);
         anim.setBoneCharEuler(BoneSlot.THIGH_L, -1.48f * sitBlend, 0f, 0.08f * sitBlend);
@@ -421,24 +437,22 @@ public final class CafeSystem {
         anim.setBoneCharEuler(BoneSlot.FOOT_R, 0.04f * sitBlend, 0f, 0f);
 
         // Relaxed torso with slight natural head tilt back while sipping
-        anim.setBoneCharEuler(BoneSlot.SPINE_01, 0.05f * sitBlend - 0.05f * sipLift, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.SPINE_02, -0.03f * sipLift, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.HEAD, -0.24f * sipLift, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.SPINE_01, 0.05f * sitBlend - 0.04f * tilt01, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.SPINE_02, -0.03f * tilt01, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.HEAD, -0.22f * tilt01, 0f, 0f);
 
         // Left arm rests comfortably on thigh/table edge
         anim.setBoneArmPose(BoneSlot.UPPERARM_L, -0.32f * sitBlend, -0.08f, -CharacterAnimationController.ARM_DOWN_Z + 0.14f);
         anim.setElbowFlex(BoneSlot.LOWERARM_L, 0.22f + 0.92f * sitBlend);
-        anim.setFingerCurl(true, 0.18f);
+        anim.setGripPose(true, 0.18f, 0.16f);
 
-        // Right arm holds drink steadily above table and brings cup cleanly in front of mouth during sip!
-        float armSwing = -0.32f * sitBlend - sipLift * 0.62f;
-        float armTwist = 0.28f * sipLift;
-        float armAbduct = 0.14f - 0.18f * sipLift;
-        float elbowFlex = 0.20f + 0.84f * sitBlend + sipLift * 0.56f;
-        anim.setBoneArmPosePronated(BoneSlot.UPPERARM_R, armSwing, armTwist, CharacterAnimationController.ARM_DOWN_Z - armAbduct);
-        anim.setElbowFlex(BoneSlot.LOWERARM_R, elbowFlex);
-        anim.setBoneCharEuler(BoneSlot.HAND_R, -0.20f * sipLift, 0.12f * sipLift, 0.14f * sipLift);
-        anim.setFingerCurl(false, 0.88f * holdingBlend);
+        // Right arm: either relaxed seated rest or full analytical IK drink hold/raise/sip/lower!
+        anim.setBoneArmPose(BoneSlot.UPPERARM_R, -0.30f * sitBlend, 0.08f, CharacterAnimationController.ARM_DOWN_Z - 0.14f);
+        anim.setElbowFlex(BoneSlot.LOWERARM_R, 0.22f + 0.88f * sitBlend);
+        anim.setGripPose(false, 0.18f, 0.16f);
+        if (holdingBlend > 0.01f) {
+            anim.applyDrinkingArmIK(raise01, tilt01, sitBlend > 0.5f, holdingBlend);
+        }
     }
 
     public void forceCleanup(PlayerController player, PlayerModel model) {

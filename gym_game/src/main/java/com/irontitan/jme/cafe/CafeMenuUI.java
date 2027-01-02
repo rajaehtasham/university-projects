@@ -1,5 +1,6 @@
 package com.irontitan.jme.cafe;
 
+import com.irontitan.jme.ui.ModernUiTheme;
 import com.irontitan.model.CharacterStats;
 import com.jme3.asset.AssetManager;
 import com.jme3.scene.Node;
@@ -76,87 +77,57 @@ public final class CafeMenuUI {
 
     private Texture2D renderMenuTexture(CharacterStats stats) {
         int w = 960;
-        int h = 470;
+        int h = 480;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        Color gold = new Color(230, 168, 76);
+        ModernUiTheme.drawGlassCard(g, 4, 4, w - 8, h - 8, 20, ModernUiTheme.ACCENT_GOLD);
 
-        // Sleek dark panel matching NpcDialogueUI design language
-        g.setColor(new Color(14, 16, 22, 236));
-        g.fillRoundRect(4, 4, w - 8, h - 8, 22, 22);
-        g.setColor(gold);
-        g.setStroke(new BasicStroke(3.2f));
-        g.drawRoundRect(4, 4, w - 8, h - 8, 22, 22);
+        g.setFont(ModernUiTheme.displayFont(25f, 0.06f));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
+        g.drawString("RECOVERY CAFE", 28, 44);
 
-        // Header
-        g.setFont(new Font("SansSerif", Font.BOLD, 28));
-        g.setColor(Color.WHITE);
-        g.drawString("IRON TITAN RECOVERY CAFE", 28, 46);
-
-        // Player Cash & Energy pills
         int cash = stats != null ? stats.getCash() : 0;
         int energy = stats != null ? (int) Math.round(stats.getEnergy()) : 100;
         int maxEnergy = stats != null ? (int) Math.round(stats.getMaxEnergy()) : 100;
-        g.setColor(new Color(32, 54, 42));
-        g.fillRoundRect(w - 370, 18, 130, 34, 10, 10);
-        g.setFont(new Font("SansSerif", Font.BOLD, 18));
-        g.setColor(new Color(120, 235, 160));
-        g.drawString("CASH: $" + cash, w - 356, 41);
+        ModernUiTheme.drawStatusPill(g, w - 354, 18, 130, 32, "CASH  $" + cash, ModernUiTheme.ACCENT_EMERALD);
+        ModernUiTheme.drawStatusPill(g, w - 214, 18, 186, 32, "ENERGY  " + energy + "/" + maxEnergy, ModernUiTheme.ACCENT_CYAN);
 
-        g.setColor(new Color(32, 46, 68));
-        g.fillRoundRect(w - 228, 18, 198, 34, 10, 10);
-        g.setColor(new Color(118, 206, 245));
-        g.drawString("ENERGY: " + energy + "/" + maxEnergy, w - 214, 41);
+        g.setColor(ModernUiTheme.DIVIDER);
+        g.fillRect(26, 62, w - 52, 1);
 
-        g.setColor(new Color(255, 255, 255, 36));
-        g.fillRect(26, 62, w - 52, 2);
-
-        // Barista line / feedback
-        g.setFont(new Font("SansSerif", Font.ITALIC, 18));
+        g.setFont(ModernUiTheme.italicFont(16.5f));
         g.setColor(new Color(238, 212, 162));
-        g.drawString("Sofia (Barista): \"" + feedbackLine + "\"", 28, 92);
+        g.drawString("Sofia (Barista): \"" + feedbackLine + "\"", 28, 90);
 
-        // Menu items [1..6]
         CafeDrinkType[] drinks = CafeDrinkType.values();
-        int rowY = 132;
-        int rowStep = 46;
+        int rowY = 108;
         for (int i = 0; i < drinks.length; i++) {
             CafeDrinkType d = drinks[i];
             boolean canAfford = cash >= d.getPrice();
-
-            g.setColor(i % 2 == 0 ? new Color(255, 255, 255, 12) : new Color(255, 255, 255, 6));
-            g.fillRoundRect(26, rowY - 26, w - 52, 38, 10, 10);
-
-            g.setFont(new Font("SansSerif", Font.BOLD, 20));
-            g.setColor(canAfford ? gold : new Color(130, 130, 138));
-            g.drawString("[" + (i + 1) + "]", 38, rowY);
-
-            g.setColor(canAfford ? Color.WHITE : new Color(145, 148, 156));
-            g.drawString(d.getDisplayName(), 82, rowY);
-
-            g.setFont(new Font("SansSerif", Font.PLAIN, 15));
-            g.setColor(new Color(178, 190, 206));
-            g.drawString(d.getDescription(), 335, rowY - 1);
-
-            g.setFont(new Font("SansSerif", Font.BOLD, 21));
-            g.setColor(canAfford ? new Color(122, 232, 156) : new Color(224, 96, 92));
-            g.drawString("$" + d.getPrice(), w - 82, rowY);
-
-            rowY += rowStep;
+            ModernUiTheme.drawOptionRow(g, 26, rowY, w - 52, 46,
+                    String.valueOf(i + 1), d.getDisplayName(), d.getDescription(),
+                    "$" + d.getPrice(), false, canAfford,
+                    canAfford ? ModernUiTheme.ACCENT_EMERALD : ModernUiTheme.ACCENT_CRIMSON);
+            rowY += 52;
         }
 
-        // Footer actions
-        g.setColor(new Color(255, 255, 255, 30));
-        g.fillRect(26, h - 54, w - 52, 1);
-        g.setFont(new Font("SansSerif", Font.BOLD, 16));
-        g.setColor(new Color(176, 190, 208));
-        g.drawString("[1-6] Order Drink   |   Sit at any Cafe Table/Stool [E] to Drink   |   [ESC] Leave Counter", 32, h - 22);
+        g.setColor(ModernUiTheme.DIVIDER);
+        g.fillRect(26, h - 50, w - 52, 1);
+        int fx = 28;
+        fx += ModernUiTheme.drawKeycap(g, "1-6", fx, h - 40, 24, ModernUiTheme.ACCENT_GOLD) + 8;
+        g.setFont(ModernUiTheme.bodyFont(14f, true));
+        g.setColor(ModernUiTheme.TEXT_SECONDARY);
+        g.drawString("Order Drink", fx, h - 23);
+        fx += 116;
+        fx += ModernUiTheme.drawKeycap(g, "E", fx, h - 40, 24, ModernUiTheme.ACCENT_CYAN) + 8;
+        g.drawString("Sit at Cafe Table/Stool to Drink", fx, h - 23);
+        fx += 248;
+        fx += ModernUiTheme.drawKeycap(g, "ESC", fx, h - 40, 24, ModernUiTheme.TEXT_MUTED) + 8;
+        g.drawString("Leave Counter", fx, h - 23);
 
         g.dispose();
-        return bufferedImageToTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private Texture2D bufferedImageToTexture(BufferedImage img) {

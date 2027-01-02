@@ -8,6 +8,9 @@ import com.irontitan.jme.character.CharacterRoster;
 import com.irontitan.jme.env.WeightPlateBuilder.PlateSpec;
 import com.irontitan.jme.exercise.DeadliftController;
 import com.irontitan.jme.exercise.ExerciseType;
+import com.irontitan.jme.exercise.PecDeckController;
+import com.irontitan.jme.locker.BodybuildingPose;
+import com.irontitan.jme.locker.LockerRoomPosingSystem;
 import com.irontitan.jme.npc.EquipmentReservationManager;
 import com.irontitan.jme.npc.GymActivitySpot;
 import com.irontitan.jme.npc.GymActivitySpot.SpotCategory;
@@ -47,7 +50,8 @@ public final class Phase5VerificationTest {
         testGymTasksCatalog();
         testExerciseTypesCoverage();
         testPhase5ContextualSocialAndInstagram();
-        System.out.println("PHASE 5 ALL AUTOMATED VERIFICATION CHECKS PASSED!");
+        testPhase8LocomotionAndMirrorPosing();
+        System.out.println("PHASE 5 + PHASE 8 ALL AUTOMATED VERIFICATION CHECKS PASSED!");
     }
 
     private static void testWeightPlateSpecs() {
@@ -215,15 +219,25 @@ public final class Phase5VerificationTest {
     }
 
     private static void testExerciseTypesCoverage() {
-        assertTrue(ExerciseType.values().length == 13,
-                "Expected 13 playable ExerciseTypes (5 Phase 1-3 + 5 Street Workout + 3 Challenge Cardio/Machine), got "
+        assertTrue(ExerciseType.values().length == 14,
+                "Expected 14 playable ExerciseTypes (including Pec Deck Chest Fly), got "
                         + ExerciseType.values().length);
         assertTrue(ExerciseType.PLANKS.isDurationBased(), "Planks must track duration");
         assertTrue(ExerciseType.TREADMILL_RUN.isDurationBased(), "Treadmill must track duration");
         assertTrue(ExerciseType.SPIN_CYCLING.isDurationBased(), "Spin cycling must track duration");
         assertTrue(!ExerciseType.BARBELL_DEADLIFT.isDurationBased(), "Deadlift must track valid reps");
         assertTrue(!ExerciseType.PULL_UPS.isDurationBased(), "Pull-ups must track valid reps");
-        System.out.println("[OK] All 13 ExerciseType playable definitions verified.");
+        assertTrue(!ExerciseType.PEC_DECK.isDurationBased(), "Pec Deck must track valid reps");
+        assertTrue(PecDeckController.evaluateFlyContractionCurve(0.0f) == 0.0f,
+                "Pec Deck must begin at open start position (0.0)");
+        assertTrue(PecDeckController.evaluateFlyContractionCurve(0.21f) > 0.35f
+                        && PecDeckController.evaluateFlyContractionCurve(0.21f) < 0.65f,
+                "Pec Deck mid-concentric must glide smoothly inward");
+        assertTrue(PecDeckController.evaluateFlyContractionCurve(0.48f) == 1.0f,
+                "Pec Deck peak contraction hold must reach exact 1.0");
+        assertTrue(PecDeckController.evaluateFlyContractionCurve(0.96f) == 0.0f,
+                "Pec Deck rep end must return cleanly to open start (0.0)");
+        System.out.println("[OK] All 14 ExerciseType playable definitions & Pec Deck fly contraction curve verified.");
     }
 
     private static void testPhase5ContextualSocialAndInstagram() {
@@ -272,6 +286,42 @@ public final class Phase5VerificationTest {
                 "Outdoor contextual greeting expected in street workout park, got: " + outdoorGreet);
 
         System.out.println("[OK] Phase 5 contextual social dialogue, Barista Sofia, Trainer tasks, Challenges, and preserved Instagram interaction verified.");
+    }
+
+    private static void testPhase8LocomotionAndMirrorPosing() {
+        // 1. Verify complete 16-pose bodybuilding library (Front, Side, Back & Classic presentation poses)
+        BodybuildingPose[] poses = BodybuildingPose.values();
+        assertTrue(poses.length == 16, "Expected all 16 Phase 8 bodybuilding poses, got " + poses.length);
+        for (int slot = 1; slot <= 16; slot++) {
+            BodybuildingPose p = BodybuildingPose.fromSlotNumber(slot);
+            assertTrue(p != null && p.getDisplayName() != null && !p.getDisplayName().isEmpty(),
+                    "Missing bodybuilding pose slot #" + slot);
+        }
+        assertTrue(LockerRoomPosingSystem.isInsideLockerRoom(LockerRoomPosingSystem.POSING_SPOT),
+                "Mirror posing spot must lie cleanly inside locker room bounds");
+
+        // 2. Verify inertial acceleration, displacement-coupled stride anti-sliding, and smooth deceleration
+        GymCollisionWorld collision = new GymCollisionWorld();
+        PlayerController pc = new PlayerController();
+        pc.getPosition().set(0f, 0f, -0.4f);
+        float startCycle = pc.getWalkCycle();
+        // Walk forward 0.4s -> speed ramps smoothly and walkCycle tracks actual displacement
+        for (int i = 0; i < 24; i++) {
+            pc.update(1f / 60f, true, false, false, false, false, false, 0f, collision);
+        }
+        assertTrue(pc.isMoving() && pc.getActualGroundSpeed() > 2.2f,
+                "Player must accelerate smoothly to walk speed, got " + pc.getActualGroundSpeed());
+        assertTrue(pc.getWalkCycle() > startCycle + 1.0f,
+                "Displacement-coupled stride cycle must advance proportionally with travel");
+
+        // Release keys -> decelerates smoothly to full rest (zero endless skating)
+        for (int i = 0; i < 45; i++) {
+            pc.update(1f / 60f, false, false, false, false, false, false, 0f, collision);
+        }
+        assertTrue(!pc.isMoving() && pc.getActualGroundSpeed() < 0.08f,
+                "Player must decelerate smoothly to rest, got " + pc.getActualGroundSpeed());
+
+        System.out.println("[OK] Phase 8 16-pose mirror bodybuilding library & anti-slide biomechanical locomotion verified.");
     }
 
     private static void assertTrue(boolean cond, String msg) {

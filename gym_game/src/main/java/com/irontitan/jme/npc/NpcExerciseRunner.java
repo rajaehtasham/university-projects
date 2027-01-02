@@ -62,7 +62,12 @@ public final class NpcExerciseRunner {
     private Spatial hiddenRackedPlateL;
     private Spatial hiddenRackedPlateR;
     private Node activeBagPivot;
+    private Node activePecPivotL;
+    private Node activePecPivotR;
+    private Node activePecWeightStack;
     private float bagPhase = 0f;
+    private CharacterInstance propOwner;
+    private boolean holdingClipboard = false;
 
     public NpcExerciseRunner(String npcId, Node worldRoot, NpcPropFactory props) {
         this.worldRoot = worldRoot;
@@ -96,8 +101,13 @@ public final class NpcExerciseRunner {
         return spot;
     }
 
+    public boolean isHoldingClipboard() {
+        return holdingClipboard;
+    }
+
     public void attachPhoneProp(CharacterInstance instance) {
         detachAllProps();
+        this.propOwner = instance;
         Node handRNode = getAttach(instance, "hand_r");
         if (handRNode != null) {
             propPhone.setLocalTranslation(0.01f, 0.055f, 0.025f);
@@ -108,26 +118,37 @@ public final class NpcExerciseRunner {
 
     public void attachShakerProp(CharacterInstance instance) {
         detachAllProps();
+        this.propOwner = instance;
         Node handRNode = getAttach(instance, "hand_r");
         if (handRNode != null) {
-            propShaker.setLocalTranslation(0f, 0.06f, 0.02f);
-            propShaker.setLocalRotation(new Quaternion());
+            // Seat cylinder vertically along hand_r +Z (thumb-side up) snugly against palm (-X) inside curled fingers
+            propShaker.setLocalTranslation(-0.056f, 0.088f, -0.010f);
+            propShaker.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_X));
             handRNode.attachChild(propShaker);
         }
     }
 
     public void attachClipboardProp(CharacterInstance instance) {
         detachAllProps();
+        this.propOwner = instance;
         Node handLNode = getAttach(instance, "hand_l");
         if (handLNode != null) {
-            propClipboard.setLocalTranslation(0.02f, 0.08f, 0.04f);
-            propClipboard.setLocalRotation(new Quaternion().fromAngles(0.95f, 0.15f, -0.20f));
+            // Upright reading orientation: front page (+Z) -> hand_l +X (up out of palm),
+            // top chrome clip (+Y) -> hand_l +Z (up toward coach's eyes), width (+X) -> hand_l +Y (along fingers).
+            // Back cover rests squarely ON palm surface (+0.030m) and outer edge aligns cleanly at +0.144m fingertips!
+            Quaternion rotDiary = new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_X)
+                    .multLocal(new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_Y));
+            propClipboard.setLocalTranslation(0.037f, 0.056f, 0.042f);
+            propClipboard.setLocalRotation(rotDiary);
             handLNode.attachChild(propClipboard);
+            holdingClipboard = true;
+            instance.getAnimController().setLeftHandHoldDiary(true);
         }
     }
 
     public void attachDumbbellsProp(CharacterInstance instance) {
         detachAllProps();
+        this.propOwner = instance;
         Node hL = getAttach(instance, "hand_l");
         Node hR = getAttach(instance, "hand_r");
         if (hL != null) {
@@ -165,6 +186,10 @@ public final class NpcExerciseRunner {
         propPhone.removeFromParent();
         propShaker.removeFromParent();
         propClipboard.removeFromParent();
+        holdingClipboard = false;
+        if (propOwner != null) {
+            propOwner.getAnimController().setLeftHandHoldDiary(false);
+        }
     }
 
     public void startActivity(GymActivitySpot targetSpot,
@@ -197,6 +222,7 @@ public final class NpcExerciseRunner {
             phaseTimer = 0f;
             detachAllProps();
             restoreRackedStationVisuals();
+            resetPecDeckVisuals();
         }
     }
 
@@ -207,11 +233,16 @@ public final class NpcExerciseRunner {
     public void abortAndResetToFloor(CharacterInstance instance, Vector3f npcPosOut) {
         detachAllProps();
         restoreRackedStationVisuals();
+        resetPecDeckVisuals();
+        activePecPivotL = null;
+        activePecPivotR = null;
+        activePecWeightStack = null;
         if (activeBagPivot != null) {
             activeBagPivot.setLocalRotation(new Quaternion());
             activeBagPivot = null;
         }
         instance.getAnimController().setManualPoseMode(false);
+        instance.getAnimController().setPelvisDrop(0f);
         if (spot != null && phase != Phase.NONE) {
             npcPosOut.set(spot.getApproachPos().x, 0f, spot.getApproachPos().z);
         }
@@ -241,6 +272,12 @@ public final class NpcExerciseRunner {
                     anim.setManualPoseMode(true);
                     anim.clearManualTargets();
                     applySupineBenchPose(anim, 0f, t);
+                } else if (isPecDeckSpot()) {
+                    anim.setManualPoseMode(true);
+                    anim.clearManualTargets();
+                    float s = getCharacterScale(instance);
+                    com.irontitan.jme.exercise.PecDeckController.applySharedSeatedFlyPose(anim, 0f, s, t, Math.max(0f, (t - 0.45f) / 0.55f));
+                    resetPecDeckVisuals();
                 } else {
                     anim.setManualPoseMode(false);
                     anim.setLocomotionState(t < 0.45f ? AnimState.WALKING : chosenAnim);
@@ -264,14 +301,24 @@ public final class NpcExerciseRunner {
                     anim.clearManualTargets();
                     applySupineBenchPose(anim, computeBenchCurve(repCycle), 1f);
                     syncBarbellToHands(instance);
+                } else if (isPecDeckSpot()) {
+                    repCycle = (repCycle + tpf / 2.80f) % 1.0f;
+                    float contraction = com.irontitan.jme.exercise.PecDeckController.evaluateFlyContractionCurve(repCycle);
+                    anim.setManualPoseMode(true);
+                    anim.clearManualTargets();
+                    com.irontitan.jme.exercise.PecDeckController.applyMachineArms(
+                            activePecPivotL, activePecPivotR, activePecWeightStack, contraction);
+                    com.irontitan.jme.exercise.PecDeckController.applySharedSeatedFlyPose(
+                            anim, contraction, getCharacterScale(instance), 1f, 1f);
                 } else {
                     anim.setManualPoseMode(false);
                     anim.setLocomotionState(chosenAnim);
-                    // Synchronize root Y oscillation cleanly for outdoor street-workout pull-ups & dips!
+                    // Synchronize root Y & Z offset cleanly for outdoor street-workout pull-ups & dips!
                     if (chosenAnim == AnimState.PULL_UP) {
                         repCycle = (repCycle + tpf * 3.0f) % FastMath.TWO_PI;
                         float pull01 = (FastMath.sin(repCycle) + 1f) * 0.5f;
-                        posOut.y = spot.getActivePos().y + pull01 * 0.42f;
+                        posOut.y = spot.getActivePos().y + pull01 * 0.44f;
+                        posOut.z = spot.getActivePos().z - 0.13f;
                     } else if (chosenAnim == AnimState.DIPS) {
                         repCycle = (repCycle + tpf * 3.0f) % FastMath.TWO_PI;
                         float dip01 = (FastMath.sin(repCycle) + 1f) * 0.5f;
@@ -297,6 +344,7 @@ public final class NpcExerciseRunner {
                         phaseTimer = 0f;
                         detachAllProps();
                         restoreRackedStationVisuals();
+                        resetPecDeckVisuals();
                         if (activeBagPivot != null) {
                             activeBagPivot.setLocalRotation(new Quaternion());
                         }
@@ -312,6 +360,7 @@ public final class NpcExerciseRunner {
                         phaseTimer = 0f;
                         detachAllProps();
                         restoreRackedStationVisuals();
+                        resetPecDeckVisuals();
                         if (activeBagPivot != null) {
                             activeBagPivot.setLocalRotation(new Quaternion());
                         }
@@ -368,7 +417,12 @@ public final class NpcExerciseRunner {
                     posOut.set(spot.getApproachPos().x, 0f, spot.getApproachPos().z);
                     yawPitchOut[1] = 0f;
                     anim.setManualPoseMode(false);
+                    anim.setPelvisDrop(0f);
                     anim.setLocomotionState(AnimState.IDLE);
+                    resetPecDeckVisuals();
+                    activePecPivotL = null;
+                    activePecPivotR = null;
+                    activePecWeightStack = null;
                     phase = Phase.NONE;
                     spot = null;
                     activeBagPivot = null;
@@ -384,6 +438,9 @@ public final class NpcExerciseRunner {
         hiddenRackedPlateL = null;
         hiddenRackedPlateR = null;
         activeBagPivot = null;
+        activePecPivotL = null;
+        activePecPivotR = null;
+        activePecWeightStack = null;
         if (worldRoot == null || targetSpot.getSceneNodeName() == null) {
             return;
         }
@@ -399,12 +456,33 @@ public final class NpcExerciseRunner {
             hiddenRackedBar = stationNode.getChild("Barbell");
             hiddenRackedPlateL = stationNode.getChild("PlateL");
             hiddenRackedPlateR = stationNode.getChild("PlateR");
+        } else if ("PecDeckMachine_1".equals(targetSpot.getSceneNodeName())) {
+            if (stationNode.getChild("FlyArmPivot_L") instanceof Node nL) activePecPivotL = nL;
+            if (stationNode.getChild("FlyArmPivot_R") instanceof Node nR) activePecPivotR = nR;
+            if (stationNode.getChild("WeightStackMoving") instanceof Node nW) activePecWeightStack = nW;
         } else if (targetSpot.getCategory() == GymActivitySpot.SpotCategory.COMBAT) {
             Spatial piv = stationNode.getChild("BagPivot");
             if (piv instanceof Node pn) {
                 activeBagPivot = pn;
             }
         }
+    }
+
+    private boolean isPecDeckSpot() {
+        return spot != null && "PecDeckMachine_1".equals(spot.getSceneNodeName()) && chosenAnim == AnimState.PEC_DECK;
+    }
+
+    private void resetPecDeckVisuals() {
+        com.irontitan.jme.exercise.PecDeckController.applyMachineArms(
+                activePecPivotL, activePecPivotR, activePecWeightStack, 0f);
+    }
+
+    private static float getCharacterScale(CharacterInstance instance) {
+        if (instance != null && instance.getRootNode() != null && instance.getRootNode().getQuantity() > 0) {
+            float sy = instance.getRootNode().getChild(0).getLocalScale().y;
+            if (sy > 1e-4f) return sy;
+        }
+        return 1.0f;
     }
 
     private void equipPropsForActiveSet(CharacterInstance instance) {
@@ -540,24 +618,24 @@ public final class NpcExerciseRunner {
     }
 
     private void applySupineBenchPose(CharacterAnimationController anim, float lowerAmount, float lieBlend) {
-        anim.setBoneCharEuler(BoneSlot.THIGH_L, 0.22f * lieBlend, 0f, 0.12f * lieBlend);
-        anim.setBoneCharEuler(BoneSlot.CALF_L, 1.30f * lieBlend, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.FOOT_L, -0.15f * lieBlend, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.THIGH_R, 0.22f * lieBlend, 0f, -0.12f * lieBlend);
-        anim.setBoneCharEuler(BoneSlot.CALF_R, 1.30f * lieBlend, 0f, 0f);
-        anim.setBoneCharEuler(BoneSlot.FOOT_R, -0.15f * lieBlend, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.THIGH_L, 0.20f * lieBlend, 0f, 0.14f * lieBlend);
+        anim.setBoneCharEuler(BoneSlot.CALF_L, 1.36f * lieBlend, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.FOOT_L, -0.18f * lieBlend, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.THIGH_R, 0.20f * lieBlend, 0f, -0.14f * lieBlend);
+        anim.setBoneCharEuler(BoneSlot.CALF_R, 1.36f * lieBlend, 0f, 0f);
+        anim.setBoneCharEuler(BoneSlot.FOOT_R, -0.18f * lieBlend, 0f, 0f);
 
-        float shoulderSwing = -1.48f + lowerAmount * 0.66f;
-        float shoulderAbduct = 0.26f + lowerAmount * 0.54f;
-        float elbowBend = 0.16f + lowerAmount * 1.48f;
-
-        anim.setBoneArmPose(BoneSlot.UPPERARM_L, shoulderSwing, 0f, -CharacterAnimationController.ARM_DOWN_Z + shoulderAbduct);
-        anim.setElbowFlex(BoneSlot.LOWERARM_L, elbowBend);
-        anim.setFingerCurl(true, lieBlend);
-
-        anim.setBoneArmPose(BoneSlot.UPPERARM_R, shoulderSwing, 0f, CharacterAnimationController.ARM_DOWN_Z - shoulderAbduct);
-        anim.setElbowFlex(BoneSlot.LOWERARM_R, elbowBend);
-        anim.setFingerCurl(false, lieBlend);
+        // Analytical 2-bone IK symmetrical overhand barbell grip matching BenchPressController
+        float barCharY = FastMath.interpolateLinear(lowerAmount, 1.42f, 1.32f);
+        float barCharZ = FastMath.interpolateLinear(lowerAmount, 0.46f, 0.17f);
+        Vector3f fingerDir = new Vector3f(0f, 0.84f, 0.54f).normalizeLocal();
+        Vector3f palmNormal = new Vector3f(0f, -0.54f, 0.84f).normalizeLocal();
+        anim.solveArmIK(true, new Vector3f(0.35f, barCharY, barCharZ),
+                new Vector3f(0.66f, -0.50f, -0.56f), fingerDir, palmNormal, 0.016f, lieBlend);
+        anim.solveArmIK(false, new Vector3f(-0.35f, barCharY, barCharZ),
+                new Vector3f(-0.66f, -0.50f, -0.56f), fingerDir, palmNormal, 0.016f, lieBlend);
+        anim.setGripPose(true, 0.96f * lieBlend, 0.92f * lieBlend);
+        anim.setGripPose(false, 0.96f * lieBlend, 0.92f * lieBlend);
     }
 
     private float smoothStep(float x) {

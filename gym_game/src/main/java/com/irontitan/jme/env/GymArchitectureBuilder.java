@@ -74,6 +74,7 @@ public final class GymArchitectureBuilder {
         Node arch = new Node("GymArchitecture");
         arch.attachChild(buildZoneFlooring());
         arch.attachChild(buildFullHeightWalls());
+        arch.attachChild(buildSignageAndPosters());
         arch.attachChild(buildCompleteCeilingAndHvac());
         return arch;
     }
@@ -214,41 +215,60 @@ public final class GymArchitectureBuilder {
             buildClerestoryWindow(walls, "Window_E_" + wz, halfW - 0.04f, 3.85f, wz, 4.6f, 1.05f, -FastMath.HALF_PI);
         }
 
-        // Main Reception Wall Branding Sign ("IRON TITAN FITNESS") above reception desk
-        addFramedSign(walls, "ReceptionBrandingSign",
-                GymTextureGenerator.createLogoMuralTexture(),
-                5.4f, 1.35f, 0.55f, 3.05f, -halfD + 0.07f, 0f, mats.brushedBrassTrim);
-
-        // Clean architectural zone wayfinding plaques high on walls (centered cleanly between pilasters!)
-        addFramedSign(walls, "Sign_FreeWeights",
-                GymTextureGenerator.createZoneSignTexture("FREE WEIGHTS", "DUMBBELLS  •  BENCHES  •  RACKS", new Color(218, 132, 52)),
-                3.6f, 0.72f, -8.6f, 3.85f, -halfD + 0.06f, 0f, mats.anodizedTrim);
-        addFramedSign(walls, "Sign_StrengthMachines",
-                GymTextureGenerator.createZoneSignTexture("STRENGTH MACHINES", "SELECTORIZED  •  CABLES  •  PLATE-LOADED", new Color(84, 152, 212)),
-                3.8f, 0.72f, 8.0f, 3.85f, -halfD + 0.06f, 0f, mats.anodizedTrim);
-        addFramedSign(walls, "Sign_Cardio",
-                GymTextureGenerator.createZoneSignTexture("CARDIO & ENDURANCE", "TREADMILLS  •  CYCLES  •  ROWERS", new Color(68, 174, 186)),
-                3.6f, 0.72f, -9.1f, 3.85f, halfD - 0.06f, FastMath.PI, mats.anodizedTrim);
-        addFramedSign(walls, "Sign_Combat",
-                GymTextureGenerator.createZoneSignTexture("COMBAT ARENA", "HEAVY BAGS  •  SPARRING RING", new Color(204, 68, 56)),
-                3.6f, 0.72f, 8.7f, 3.85f, halfD - 0.06f, FastMath.PI, mats.anodizedTrim);
-
-        // Tasteful high-contrast motivational typography plaques on upper East/West bays (cleanly above posters)
-        addFramedSign(walls, "Quote_Discipline",
-                GymTextureGenerator.createQuoteMuralTexture("DISCIPLINE BEATS MOTIVATION", new Color(36, 26, 20), new Color(214, 132, 54)),
-                4.4f, 1.15f, -halfW + 0.06f, 2.15f, 2.8f, FastMath.HALF_PI, mats.anodizedTrim);
-        addFramedSign(walls, "Quote_BeStronger",
-                GymTextureGenerator.createQuoteMuralTexture("BE STRONGER THAN YOUR EXCUSES", new Color(46, 20, 22), new Color(206, 68, 58)),
-                4.4f, 1.15f, halfW - 0.06f, 2.15f, 2.8f, -FastMath.HALF_PI, mats.anodizedTrim);
-
-        // Preserve all 8 Bodybuilding Legend Framed Posters cleanly across the gym walls!
-        walls.attachChild(GymPosterSystem.buildAllLegendPosters(am, mats.anodizedTrim));
-
         // Architectural wall electrical outlets, switch plates & safety extinguisher cabinets
         addElectricalFixtures(walls, halfW, halfD);
 
         walls.setShadowMode(ShadowMode.Receive);
         return walls;
+    }
+
+    /**
+     * Dedicated unbatched node for all gym signage plaques, motivational murals, and
+     * bodybuilding legend posters so GeometryBatchFactory never overrides ShadowMode.Off
+     * or introduces float-baking precision drift on planar text faces.
+     */
+    private Node buildSignageAndPosters() {
+        Node signage = new Node("GymSignageAndPosters");
+        float halfW = IronTitan3DApp.GYM_WIDTH * 0.5f;
+        float halfD = IronTitan3DApp.GYM_DEPTH * 0.5f;
+
+        // Main Reception Wall Branding Sign ("IRON TITAN FITNESS") cleanly proud of wood slat wall
+        addFramedSign(signage, "ReceptionBrandingSign",
+                GymTextureGenerator.createLogoMuralTexture(),
+                5.4f, 1.35f, 0.55f, 3.05f, -halfD + 0.088f, 0f, mats.brushedBrassTrim);
+
+        // Aspect-matched architectural zone wayfinding plaques high on walls (clear of pilasters & wood accents!)
+        addFramedSign(signage, "Sign_FreeWeights",
+                GymTextureGenerator.createZoneSignTexture("FREE WEIGHTS", "DUMBBELLS  •  BENCHES  •  RACKS",
+                        new Color(218, 132, 52), 3.6f / 0.72f),
+                3.6f, 0.72f, -8.6f, 3.85f, -halfD + 0.068f, 0f, mats.anodizedTrim);
+        addFramedSign(signage, "Sign_StrengthMachines",
+                GymTextureGenerator.createZoneSignTexture("STRENGTH MACHINES", "SELECTORIZED  •  CABLES  •  PLATE-LOADED",
+                        new Color(84, 152, 212), 3.8f / 0.72f),
+                3.8f, 0.72f, 8.0f, 3.85f, -halfD + 0.068f, 0f, mats.anodizedTrim);
+        // Shifted cleanly west of RecoveryWoodAccent_S (X >= -9.2) and clear of Pilaster_S_-13.2
+        addFramedSign(signage, "Sign_Cardio",
+                GymTextureGenerator.createZoneSignTexture("CARDIO & ENDURANCE", "TREADMILLS  •  CYCLES  •  ROWERS",
+                        new Color(68, 174, 186), 3.45f / 0.72f),
+                3.45f, 0.72f, -11.15f, 3.85f, halfD - 0.068f, FastMath.PI, mats.anodizedTrim);
+        addFramedSign(signage, "Sign_Combat",
+                GymTextureGenerator.createZoneSignTexture("COMBAT ARENA", "HEAVY BAGS  •  SPARRING RING",
+                        new Color(204, 68, 56), 3.6f / 0.72f),
+                3.6f, 0.72f, 8.7f, 3.85f, halfD - 0.068f, FastMath.PI, mats.anodizedTrim);
+
+        // High-contrast 4:1 motivational typography murals on East/West bays (centered cleanly between Z=0.8 & Z=5.8 pilasters!)
+        addFramedSign(signage, "Quote_Discipline",
+                GymTextureGenerator.createQuoteMuralTexture("DISCIPLINE BEATS MOTIVATION", new Color(36, 26, 20), new Color(214, 132, 54)),
+                4.20f, 1.05f, -halfW + 0.068f, 2.15f, 3.30f, FastMath.HALF_PI, mats.anodizedTrim);
+        addFramedSign(signage, "Quote_BeStronger",
+                GymTextureGenerator.createQuoteMuralTexture("BE STRONGER THAN YOUR EXCUSES", new Color(46, 20, 22), new Color(206, 68, 58)),
+                4.20f, 1.05f, halfW - 0.068f, 2.15f, 3.30f, -FastMath.HALF_PI, mats.anodizedTrim);
+
+        // Preserve all 8 Bodybuilding Legend Framed Posters cleanly across the gym walls!
+        signage.attachChild(GymPosterSystem.buildAllLegendPosters(am, mats.anodizedTrim));
+
+        signage.setShadowMode(ShadowMode.Receive);
+        return signage;
     }
 
     private void addPerimeterWall(Node parent, String name, float w, float d, float x, float z,
@@ -404,11 +424,20 @@ public final class GymArchitectureBuilder {
         holder.setLocalTranslation(x, y, z);
         holder.setLocalRotation(new Quaternion().fromAngleAxis(rotY, Vector3f.UNIT_Y));
 
-        addBox(holder, name + "_Frame", w + 0.10f, h + 0.10f, 0.035f, 0f, 0f, -0.012f, frameMat);
+        // Recessed architectural frame: backing sits 28mm behind sign face + clean 4-bar bezel (zero z-fighting!)
+        float fw = w + 0.10f;
+        float fh = h + 0.10f;
+        float bezel = 0.048f;
+        addBox(holder, name + "_Back", fw, fh, 0.016f, 0f, 0f, -0.016f, frameMat);
+        addBox(holder, name + "_Top", fw, bezel, 0.040f, 0f, fh * 0.5f - bezel * 0.5f, 0.004f, frameMat);
+        addBox(holder, name + "_Bot", fw, bezel, 0.040f, 0f, -fh * 0.5f + bezel * 0.5f, 0.004f, frameMat);
+        addBox(holder, name + "_L", bezel, fh, 0.040f, -fw * 0.5f + bezel * 0.5f, 0f, 0.004f, frameMat);
+        addBox(holder, name + "_R", bezel, fh, 0.040f, fw * 0.5f - bezel * 0.5f, 0f, 0.004f, frameMat);
+
         Quad quad = new Quad(w, h);
         Geometry geo = new Geometry(name + "_Face", quad);
-        geo.setLocalTranslation(-w * 0.5f, -h * 0.5f, 0.012f);
-        geo.setMaterial(GymMaterialLibrary.unshadedTex(am, tex, new ColorRGBA(0.95f, 0.95f, 0.95f, 1f)));
+        geo.setLocalTranslation(-w * 0.5f, -h * 0.5f, 0.020f);
+        geo.setMaterial(GymMaterialLibrary.signageFace(am, tex, new ColorRGBA(0.96f, 0.96f, 0.96f, 1f)));
         geo.setShadowMode(ShadowMode.Off);
         holder.attachChild(geo);
 

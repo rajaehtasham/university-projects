@@ -14,18 +14,26 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
 import java.awt.LinearGradientPaint;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
+import java.awt.font.TextAttribute;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * Phase 7 High-Resolution PBR Texture Suite:
@@ -37,6 +45,25 @@ import java.util.Random;
 public final class GymTextureGenerator {
 
     private static int defaultAnisotropy = 8;
+
+    private static final float[] SRGB_TO_LINEAR_LUT = new float[256];
+    private static volatile Map<String, Font> installedFontMap;
+
+    private enum FontRole {
+        DISPLAY_CONDENSED,
+        DISPLAY_BOLD,
+        SUPPORT_SEMIBOLD,
+        BODY_CLEAN
+    }
+
+    static {
+        for (int i = 0; i < 256; i++) {
+            float c = i / 255.0f;
+            SRGB_TO_LINEAR_LUT[i] = (c <= 0.04045f)
+                    ? (c / 12.92f)
+                    : (float) Math.pow((c + 0.055f) / 1.055f, 2.4);
+        }
+    }
 
     private GymTextureGenerator() {
     }
@@ -77,21 +104,24 @@ public final class GymTextureGenerator {
             }
         }
 
-        // Dense commercial EPDM rubber granulate + multi-tone flecks
-        for (int i = 0; i < 82000; i++) {
+        // Dense commercial EPDM rubber granulate + multi-tone flecks + subtle gym wear patina
+        for (int i = 0; i < 96000; i++) {
             int x = rng.nextInt(size);
             int y = rng.nextInt(size);
             int roll = rng.nextInt(100);
-            if (roll < 5) {
-                int v = 80 + rng.nextInt(34);
-                g.setColor(new Color(v, v + 2, v + 5, 195));
+            if (roll < 6) {
+                int v = 86 + rng.nextInt(42);
+                g.setColor(new Color(v, v + 3, v + 6, 210));
                 g.fillRect(x, y, 2, 2);
-            } else if (roll < 8) {
-                g.setColor(new Color(102, 82, 62, 150));
+            } else if (roll < 10) {
+                g.setColor(new Color(118, 92, 68, 165));
+                g.fillRect(x, y, 2, 2);
+            } else if (roll < 13) {
+                g.setColor(new Color(62, 74, 88, 155));
                 g.fillRect(x, y, 2, 1);
             } else {
-                int v = 24 + rng.nextInt(24);
-                g.setColor(new Color(v, v + 1, v + 2, 175));
+                int v = 22 + rng.nextInt(26);
+                g.setColor(new Color(v, v + 1, v + 3, 185));
                 g.fillRect(x, y, 2, 2);
             }
         }
@@ -1394,6 +1424,64 @@ public final class GymTextureGenerator {
         return tex;
     }
 
+    /** Crisp 512x256 commercial strength machine specification, seat-scale & safety placard. */
+    public static Texture2D createEquipmentSpecPlaqueTexture() {
+        int w = 512;
+        int h = 256;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = prepareGraphics(img);
+
+        g.setPaint(new GradientPaint(0, 0, new Color(24, 28, 36), w, h, new Color(16, 18, 24)));
+        g.fillRoundRect(0, 0, w, h, 14, 14);
+        g.setColor(new Color(142, 152, 168));
+        g.setStroke(new BasicStroke(5f));
+        g.drawRoundRect(5, 5, w - 10, h - 10, 12, 12);
+
+        g.setColor(new Color(196, 44, 40));
+        g.fillRect(14, 16, 12, 46);
+        g.setFont(resolveModernFont(FontRole.DISPLAY_BOLD, 30f, 0.06f));
+        g.setColor(new Color(242, 246, 250));
+        g.drawString("IRON TITAN PRO", 38, 48);
+        g.setFont(resolveModernFont(FontRole.SUPPORT_SEMIBOLD, 14f, 0.14f));
+        g.setColor(new Color(218, 166, 72));
+        g.drawString("COMMERCIAL SERIES", 308, 46);
+
+        g.setColor(new Color(255, 255, 255, 42));
+        g.fillRect(16, 74, w - 32, 2);
+
+        g.setColor(new Color(32, 38, 48));
+        g.fillRoundRect(18, 90, 146, 114, 10, 10);
+        g.setColor(new Color(218, 62, 54));
+        g.fillOval(56, 104, 70, 32);
+        g.setColor(new Color(168, 178, 192));
+        g.fillOval(76, 94, 30, 18);
+        g.fillRoundRect(68, 138, 46, 54, 10, 10);
+
+        g.setFont(resolveModernFont(FontRole.SUPPORT_SEMIBOLD, 16f, 0.06f));
+        g.setColor(new Color(224, 232, 242));
+        g.drawString("1. ADJUST SEAT & PADS", 184, 114);
+        g.drawString("2. LOCK SELECTOR PIN", 184, 144);
+        g.drawString("3. CONTROL FULL RANGE", 184, 174);
+
+        for (int i = 1; i <= 5; i++) {
+            int bx = 184 + (i - 1) * 58;
+            g.setColor(i == 3 ? new Color(218, 166, 72) : new Color(46, 54, 68));
+            g.fillRoundRect(bx, 188, 46, 22, 6, 6);
+            g.setFont(resolveModernFont(FontRole.DISPLAY_BOLD, 14f, 0.04f));
+            g.setColor(i == 3 ? new Color(18, 20, 24) : new Color(212, 220, 232));
+            g.drawString(String.valueOf(i), bx + 18, 205);
+        }
+
+        g.setFont(resolveModernFont(FontRole.BODY_CLEAN, 12f, 0.08f));
+        g.setColor(new Color(148, 158, 174));
+        g.drawString("MAX LOAD 180 KG  •  INSPECT CABLE & PIN BEFORE USE", 24, 236);
+
+        g.dispose();
+        Texture2D tex = toClampTexture(img);
+        tex.setAnisotropicFilter(16);
+        return tex;
+    }
+
     // =========================================================================
     // RING CANVAS, SIGNAGE, DISPLAYS, CLOCKS, OUTDOOR PARK & POSTERS
     // =========================================================================
@@ -1431,71 +1519,151 @@ public final class GymTextureGenerator {
         return toClampTexture(img);
     }
 
-    /** Crisp modern commercial gym branding sign for the Reception feature wall. */
+    /** Premium commercial gym flagship branding plaque for the Reception feature wall (2048x512, 4:1). */
     public static Texture2D createLogoMuralTexture() {
         int w = 2048;
         int h = 512;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
 
-        GradientPaint bg = new GradientPaint(0, 0, new Color(16, 18, 22), w, h, new Color(30, 26, 24));
-        g.setPaint(bg);
+        // Deep architectural matte obsidian charcoal backdrop with subtle top-to-bottom lighting gradient
+        g.setPaint(new LinearGradientPaint(
+                0, 0, 0, h,
+                new float[]{0f, 0.50f, 1f},
+                new Color[]{new Color(18, 20, 26), new Color(13, 15, 20), new Color(20, 22, 28)}
+        ));
         g.fillRect(0, 0, w, h);
 
-        // Subtle brushed horizontal metallic sheen across sign backing
-        g.setColor(new Color(255, 255, 255, 6));
-        for (int y = 0; y < h; y += 4) {
+        // Ultra-subtle brushed metallic horizontal micro-grain
+        g.setColor(new Color(255, 255, 255, 5));
+        for (int y = 0; y < h; y += 6) {
             g.drawLine(0, y, w, y);
         }
 
-        g.setColor(new Color(214, 146, 62));
-        g.setStroke(new BasicStroke(10f));
+        // Refined architectural metallic hairline perimeter + subtle corner registration ticks
+        Color gymRed = new Color(214, 46, 42);
+        Color metallic = new Color(120, 128, 142);
+        g.setColor(new Color(58, 64, 76));
+        g.setStroke(new BasicStroke(4f));
         g.drawRect(22, 22, w - 44, h - 44);
-        g.setColor(new Color(145, 98, 46, 145));
-        g.setStroke(new BasicStroke(3f));
-        g.drawRect(38, 38, w - 76, h - 76);
 
-        g.setFont(new Font("Impact", Font.BOLD, 184));
-        drawCenteredText(g, "IRON TITAN FITNESS", w, 264, new Color(246, 242, 234), new Color(8, 8, 10));
+        // Signature architectural red vertical edge accents + crisp corner brackets
+        g.setColor(gymRed);
+        g.fillRect(22, 86, 10, h - 172);
+        g.fillRect(w - 32, 86, 10, h - 172);
+        drawCornerBrackets(g, 38, 38, w - 76, h - 76, 36, 4f, metallic);
 
-        g.setColor(new Color(220, 140, 54));
-        g.fillRect(w / 2 - 430, 304, 860, 5);
+        // Monumental modern athletic brand wordmark
+        Font titleFont = resolveModernFont(FontRole.DISPLAY_BOLD, 168f, 0.08f);
+        titleFont = fitFontToWidth(g, titleFont, "IRON TITAN FITNESS", w - 190, 96f);
+        g.setFont(titleFont);
+        drawCenteredText(g, "IRON TITAN FITNESS", w, 262, new Color(246, 248, 252), new Color(0, 0, 0, 190));
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 50));
-        drawCenteredText(g, "COMMERCIAL BODYBUILDING  •  STRENGTH  •  PERFORMANCE", w, 392,
-                new Color(228, 182, 118), Color.BLACK);
+        // Precision centered crimson-to-metallic architectural rule bar
+        int barW = 920;
+        g.setPaint(new GradientPaint(w / 2f - barW * 0.5f, 306, gymRed, w / 2f + barW * 0.5f, 306, new Color(218, 160, 72)));
+        g.fillRect(w / 2 - barW / 2, 306, barW, 6);
+
+        // Clean wide-tracked modern commercial sub-branding
+        String sub = "COMMERCIAL BODYBUILDING   •   STRENGTH   •   PERFORMANCE";
+        Font subFont = resolveModernFont(FontRole.SUPPORT_SEMIBOLD, 46f, 0.14f);
+        subFont = fitFontToWidth(g, subFont, sub, w - 210, 30f);
+        g.setFont(subFont);
+        drawCenteredText(g, sub, w, 396, new Color(204, 210, 222), new Color(0, 0, 0, 170));
+
         g.dispose();
-        Texture2D tex = toClampTexture(img);
-        tex.setAnisotropicFilter(16);
-        return tex;
+        return toCrispSignageTexture(img, "Signage_ReceptionLogo");
     }
 
-    /** Ultra-sharp 2048x512 architectural zone wayfinding plaque. */
+    /** Ultra-sharp modern commercial zone wayfinding plaque (default 4:1 aspect). */
     public static Texture2D createZoneSignTexture(String title, String subtitle, Color accent) {
-        int w = 2048;
-        int h = 512;
+        return createZoneSignTexture(title, subtitle, accent, 4.0f);
+    }
+
+    /**
+     * Aspect-matched, power-of-two architectural zone wayfinding plaque.
+     * Uses exact logical-canvas scaling so FontMetrics, centering, margins, and borders
+     * remain 100% undistorted across wide lintel banners (6:1..8:1), standard wall plaques
+     * (4:1..5:1), and compact reception stands (1.5:1..2.5:1).
+     */
+    public static Texture2D createZoneSignTexture(String title, String subtitle, Color accent, float quadAspect) {
+        float clampedAspect = Math.max(1.25f, Math.min(8.5f, quadAspect));
+        int w;
+        int h;
+        if (clampedAspect >= 6.0f) {
+            w = 2048;
+            h = 256;
+        } else if (clampedAspect <= 2.4f) {
+            w = 1024;
+            h = 512;
+        } else {
+            w = 2048;
+            h = 512;
+        }
+        // Render in exact quad-aspect logical coordinates scaled smoothly to power-of-two texture dimensions
+        int logicalW = Math.max(256, Math.round(h * clampedAspect));
+
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
+        g.scale((double) w / (double) logicalW, 1.0);
 
-        g.setPaint(new GradientPaint(0, 0, new Color(18, 20, 24), 0, h, new Color(26, 28, 34)));
-        g.fillRect(0, 0, w, h);
+        // Clean matte obsidian charcoal background
+        g.setPaint(new LinearGradientPaint(
+                0, 0, 0, h,
+                new float[]{0f, 1f},
+                new Color[]{new Color(18, 21, 27), new Color(12, 14, 19)}
+        ));
+        g.fillRect(0, 0, logicalW, h);
 
-        g.setColor(accent);
-        g.fillRect(0, 0, 34, h);
-        g.fillRect(w - 34, 0, 34, h);
-        g.setStroke(new BasicStroke(10f));
-        g.drawRect(20, 20, w - 40, h - 40);
+        // Subtle metallic hairline perimeter border (uniform thickness in world space!)
+        int pad = Math.max(12, h / 28);
+        g.setColor(new Color(62, 68, 80));
+        g.setStroke(new BasicStroke(Math.max(3f, h / 110f)));
+        g.drawRect(pad, pad, logicalW - pad * 2, h - pad * 2);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 162));
-        drawCenteredText(g, title.toUpperCase(), w, 264, new Color(244, 246, 248), new Color(0, 0, 0, 220));
+        // Signature architectural accent vertical bars on left & right edges
+        int barW = Math.max(10, Math.min(20, logicalW / 72));
+        Color cleanAccent = blendColor(accent, new Color(224, 54, 48), 0.18f);
+        g.setColor(cleanAccent);
+        g.fillRect(0, 0, barW, h);
+        g.fillRect(logicalW - barW, 0, barW, h);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 68));
-        drawCenteredText(g, subtitle.toUpperCase(), w, 398, accent.brighter(), new Color(0, 0, 0, 200));
+        // Top subtle hairline accent bar
+        g.setColor(new Color(cleanAccent.getRed(), cleanAccent.getGreen(), cleanAccent.getBlue(), 190));
+        g.fillRect(barW + pad, pad, logicalW - (barW + pad) * 2, Math.max(4, h / 96));
+
+        int marginX = Math.max(48, logicalW / 14);
+        int usableW = Math.max(120, logicalW - marginX * 2);
+        String upperTitle = title.toUpperCase();
+        String upperSub = subtitle.toUpperCase();
+
+        // Main bold modern uppercase zone heading (exact FontMetrics width fit -> zero edge clipping!)
+        float baseTitleSize = h * 0.36f;
+        Font titleFont = resolveModernFont(FontRole.DISPLAY_CONDENSED, baseTitleSize, 0.06f);
+        titleFont = fitFontToWidth(g, titleFont, upperTitle, usableW, h * 0.12f);
+        g.setFont(titleFont);
+        FontMetrics tfm = g.getFontMetrics();
+        int titleY = Math.round(h * 0.43f + tfm.getAscent() * 0.36f);
+        drawCenteredText(g, upperTitle, logicalW, titleY, new Color(246, 248, 252), new Color(0, 0, 0, 210));
+
+        // Sleek horizontal precision divider rule between title and supporting tags
+        int ruleY = Math.round(h * 0.625f);
+        int ruleW = Math.min(usableW - 24, Math.round(logicalW * 0.62f));
+        g.setColor(new Color(cleanAccent.getRed(), cleanAccent.getGreen(), cleanAccent.getBlue(), 215));
+        g.fillRect((logicalW - ruleW) / 2, ruleY, ruleW, Math.max(3, h / 110));
+
+        // Clean high-contrast tracked supporting subtitle
+        float baseSubSize = h * 0.138f;
+        Font subFont = resolveModernFont(FontRole.SUPPORT_SEMIBOLD, baseSubSize, 0.10f);
+        subFont = fitFontToWidth(g, subFont, upperSub, usableW, h * 0.055f);
+        g.setFont(subFont);
+        FontMetrics sfm = g.getFontMetrics();
+        int subY = Math.round(h * 0.81f + sfm.getAscent() * 0.34f);
+        Color subColor = blendColor(accent.brighter(), new Color(230, 235, 242), 0.52f);
+        drawCenteredText(g, upperSub, logicalW, subY, subColor, new Color(0, 0, 0, 190));
 
         g.dispose();
-        Texture2D tex = toClampTexture(img);
-        tex.setAnisotropicFilter(16);
-        return tex;
+        return toCrispSignageTexture(img, "Signage_Zone_" + title.replaceAll("\\s+", "_"));
     }
 
     /** Ultra-crisp 1024x1024 modern gym analog wall clock dial texture. */
@@ -1640,24 +1808,34 @@ public final class GymTextureGenerator {
         return tex;
     }
 
-    /** Crisp 2048x1024 Shake Bar & Cafe menu board texture. */
+    /** Crisp 2048x1024 Shake Bar & Cafe menu board texture with modern commercial typography. */
     public static Texture2D createShakeMenuTexture() {
         int w = 2048;
         int h = 1024;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
 
-        g.setPaint(new GradientPaint(0, 0, new Color(18, 20, 24), w, h, new Color(28, 26, 24)));
+        g.setPaint(new LinearGradientPaint(0, 0, 0, h,
+                new float[]{0f, 1f}, new Color[]{new Color(18, 20, 26), new Color(12, 14, 18)}));
         g.fillRect(0, 0, w, h);
-        g.setColor(new Color(214, 146, 66));
-        g.setStroke(new BasicStroke(14f));
-        g.drawRect(34, 34, w - 68, h - 68);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 110));
-        drawCenteredText(g, "NUTRITION & RECOVERY BAR", w, 180, new Color(244, 238, 226), Color.BLACK);
+        Color gold = new Color(224, 164, 74);
+        Color red = new Color(214, 48, 44);
+        g.setColor(new Color(62, 68, 80));
+        g.setStroke(new BasicStroke(6f));
+        g.drawRect(28, 28, w - 56, h - 56);
+        g.setColor(red);
+        g.fillRect(28, 28, 14, h - 56);
+        g.setColor(gold);
+        g.fillRect(42, 28, w - 70, 8);
 
-        g.setColor(new Color(214, 146, 66));
-        g.fillRect(220, 224, w - 440, 8);
+        Font headerFont = resolveModernFont(FontRole.DISPLAY_CONDENSED, 108f, 0.08f);
+        headerFont = fitFontToWidth(g, headerFont, "NUTRITION & RECOVERY BAR", w - 220, 72f);
+        g.setFont(headerFont);
+        drawCenteredText(g, "NUTRITION & RECOVERY BAR", w, 166, new Color(246, 248, 252), new Color(0, 0, 0, 200));
+
+        g.setPaint(new GradientPaint(180, 204, red, w - 180, 204, gold));
+        g.fillRect(180, 204, w - 360, 6);
 
         String[][] items = {
                 {"PROTEIN SHAKE (40G WHEY)", "$8"},
@@ -1667,19 +1845,26 @@ public final class GymTextureGenerator {
                 {"CHILLED WATER BOTTLE", "$3"},
                 {"NITRO ENERGY DRINK", "$6"}
         };
-        g.setFont(new Font("SansSerif", Font.BOLD, 60));
+        Font itemFont = resolveModernFont(FontRole.SUPPORT_SEMIBOLD, 64f, 0.04f);
+        Font priceFont = resolveModernFont(FontRole.DISPLAY_BOLD, 68f, 0.03f);
         for (int i = 0; i < items.length; i++) {
-            int y = 330 + i * 108;
-            g.setColor(new Color(230, 232, 238));
+            int y = 324 + i * 112;
+            if (i > 0) {
+                g.setColor(new Color(44, 48, 58));
+                g.fillRect(136, y - 78, w - 272, 2);
+            }
+            g.setFont(itemFont);
+            g.setColor(new Color(238, 242, 248));
             g.drawString(items[i][0], 144, y);
-            g.setColor(new Color(240, 176, 80));
-            g.drawString(items[i][1], w - 320, y);
+
+            g.setFont(priceFont);
+            FontMetrics pfm = g.getFontMetrics();
+            g.setColor(gold);
+            g.drawString(items[i][1], w - 144 - pfm.stringWidth(items[i][1]), y);
         }
 
         g.dispose();
-        Texture2D tex = toClampTexture(img);
-        tex.setAnisotropicFilter(16);
-        return tex;
+        return toCrispSignageTexture(img, "Signage_ShakeMenu");
     }
 
     /** High-res 512x1024 weight stack front index texture showing crisp numbered cast-iron plates. */
@@ -1918,62 +2103,148 @@ public final class GymTextureGenerator {
         return toClampTexture(img);
     }
 
+    /** Modern editorial 2048x512 (power-of-two, 4:1) motivational commercial gym mural plaque. */
     public static Texture2D createQuoteMuralTexture(String quote, Color accentA, Color accentB) {
         int w = 2048;
-        int h = 640;
+        int h = 512;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
 
-        GradientPaint bg = new GradientPaint(0, 0, new Color(18, 20, 24), w, h, accentA.darker());
-        g.setPaint(bg);
+        // Deep matte obsidian charcoal backdrop with subtle architectural tone shift
+        g.setPaint(new LinearGradientPaint(
+                0, 0, w, h,
+                new float[]{0f, 0.55f, 1f},
+                new Color[]{new Color(14, 16, 21), new Color(18, 21, 28), blendColor(new Color(16, 18, 24), accentA, 0.25f)}
+        ));
         g.fillRect(0, 0, w, h);
 
-        g.setColor(accentB);
-        g.setStroke(new BasicStroke(14f));
-        g.drawRect(22, 22, w - 44, h - 44);
+        // Refined metallic hairline frame + architectural corner marks + signature crimson/accent pillar
+        Color highlight = blendColor(accentB, new Color(224, 52, 46), 0.30f);
+        g.setColor(new Color(62, 68, 80));
+        g.setStroke(new BasicStroke(4f));
+        g.drawRect(20, 20, w - 40, h - 40);
+
+        g.setColor(highlight);
+        g.fillRect(0, 0, 20, h);
+        g.fillRect(w - 20, 0, 20, h);
+        drawCornerBrackets(g, 36, 36, w - 72, h - 72, 34, 4f, new Color(116, 124, 138));
 
         String upper = quote.toUpperCase();
-        String[] lines = splitTwoLines(upper, 20);
+        String[] lines = splitTwoLines(upper, 18);
+        int usableW = w - 200;
         if (lines.length == 1) {
-            g.setFont(new Font("Impact", Font.BOLD, 160));
-            drawCenteredText(g, lines[0], w, 384, new Color(246, 246, 242), new Color(0, 0, 0, 225));
+            Font f = resolveModernFont(FontRole.DISPLAY_CONDENSED, 168f, 0.06f);
+            f = fitFontToWidth(g, f, lines[0], usableW, 92f);
+            g.setFont(f);
+            drawCenteredText(g, lines[0], w, 308, new Color(246, 248, 252), new Color(0, 0, 0, 210));
+            g.setColor(highlight);
+            g.fillRect(w / 2 - 220, 366, 440, 7);
         } else {
-            g.setFont(new Font("Impact", Font.BOLD, 128));
-            drawCenteredText(g, lines[0], w, 276, new Color(246, 246, 242), new Color(0, 0, 0, 225));
-            drawCenteredText(g, lines[1], w, 464, new Color(242, 198, 98), new Color(0, 0, 0, 225));
+            Font f1 = resolveModernFont(FontRole.DISPLAY_CONDENSED, 146f, 0.06f);
+            f1 = fitFontToWidth(g, f1, lines[0], usableW, 84f);
+            g.setFont(f1);
+            drawCenteredText(g, lines[0], w, 216, new Color(246, 248, 252), new Color(0, 0, 0, 210));
+
+            Font f2 = resolveModernFont(FontRole.DISPLAY_CONDENSED, 146f, 0.06f);
+            f2 = fitFontToWidth(g, f2, lines[1], usableW, 84f);
+            g.setFont(f2);
+            Color line2Color = blendColor(highlight.brighter(), new Color(244, 246, 250), 0.22f);
+            drawCenteredText(g, lines[1], w, 388, line2Color, new Color(0, 0, 0, 210));
+
+            // Minimal centered accent rule below line 2
+            g.setColor(highlight);
+            g.fillRect(w / 2 - 180, 424, 360, 6);
         }
+
         g.dispose();
-        Texture2D tex = toClampTexture(img);
-        tex.setAnisotropicFilter(16);
-        return tex;
+        return toCrispSignageTexture(img, "Signage_Quote_" + Math.abs(quote.hashCode()));
     }
 
+    /**
+     * Premium modern commercial fitness club legend poster header plaque (2048x512, exact 4:1).
+     * Preserves every legend's exact name and quote with bold athletic hierarchy, high-contrast
+     * obsidian/white/metallic/accent palette, balanced tracking, and linear-light mipmaps.
+     */
     public static Texture2D createPosterHeaderTexture(String personality, String quote, Color accent) {
         int w = 2048;
         int h = 512;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
 
-        g.setPaint(new GradientPaint(0, 0, new Color(14, 16, 20), w, h, new Color(26, 24, 28)));
+        // Deep matte obsidian charcoal architectural slate background
+        g.setPaint(new LinearGradientPaint(
+                0, 0, 0, h,
+                new float[]{0f, 0.50f, 1f},
+                new Color[]{new Color(18, 20, 26), new Color(13, 15, 20), new Color(20, 22, 28)}
+        ));
         g.fillRect(0, 0, w, h);
 
-        g.setColor(accent);
-        g.setStroke(new BasicStroke(14f));
-        g.drawRect(14, 14, w - 28, h - 28);
+        // Subtle brushed metallic horizontal micro-sheen
+        g.setColor(new Color(255, 255, 255, 4));
+        for (int y = 0; y < h; y += 6) {
+            g.drawLine(0, y, w, y);
+        }
 
-        Font nameFont = new Font("SansSerif", Font.BOLD, 92);
-        drawOutlinedCenteredText(g, nameFont, personality.toUpperCase(), w, 154,
-                accent.brighter(), Color.BLACK, 8f);
+        // Refined metallic charcoal perimeter border + subtle corner ticks
+        Color cleanAccent = blendColor(accent, new Color(224, 52, 46), 0.16f);
+        g.setColor(new Color(62, 68, 80));
+        g.setStroke(new BasicStroke(4f));
+        g.drawRect(18, 18, w - 36, h - 36);
 
-        int quoteSize = quote.length() > 20 ? 128 : 164;
-        Font quoteFont = new Font("Impact", Font.BOLD, quoteSize);
-        drawOutlinedCenteredText(g, quoteFont, quote.toUpperCase(), w, 402,
-                new Color(248, 232, 144), Color.BLACK, 11f);
+        // Signature architectural vertical accent edge bars
+        g.setColor(cleanAccent);
+        g.fillRect(0, 0, 18, h);
+        g.fillRect(w - 18, 0, 18, h);
+
+        // Top subtle hairline stripe
+        g.setColor(new Color(cleanAccent.getRed(), cleanAccent.getGreen(), cleanAccent.getBlue(), 200));
+        g.fillRect(18, 18, w - 36, 5);
+
+        int marginX = 96;
+        int usableW = w - marginX * 2;
+        String upperName = personality.toUpperCase();
+        String upperQuote = quote.toUpperCase();
+
+        // Kicker / Legend Name — clean wide-tracked high-contrast silver-white flanked by accent rules
+        Font nameFont = resolveModernFont(FontRole.SUPPORT_SEMIBOLD, 72f, 0.18f);
+        nameFont = fitFontToWidth(g, nameFont, upperName, usableW - 140, 44f);
+        g.setFont(nameFont);
+        FontMetrics nfm = g.getFontMetrics();
+        int nameW = nfm.stringWidth(upperName);
+        int nameY = 148;
+        Color nameColor = blendColor(accent.brighter(), new Color(232, 236, 244), 0.58f);
+        drawCenteredText(g, upperName, w, nameY, nameColor, new Color(0, 0, 0, 195));
+
+        // Flanking sleek horizontal rules beside legend name for balanced athletic editorial composition
+        int nameLeft = (w - nameW) / 2;
+        int nameRight = nameLeft + nameW;
+        int flankY = nameY - nfm.getAscent() / 2 + 4;
+        int flankGap = 34;
+        int flankLen = Math.min(180, Math.max(0, nameLeft - marginX - flankGap));
+        if (flankLen >= 28) {
+            g.setColor(new Color(cleanAccent.getRed(), cleanAccent.getGreen(), cleanAccent.getBlue(), 220));
+            g.fillRect(nameLeft - flankGap - flankLen, flankY, flankLen, 5);
+            g.fillRect(nameRight + flankGap, flankY, flankLen, 5);
+        }
+
+        // Monumental Bold Condensed Athletic Quote Headline in razor-sharp pure white
+        Font quoteFont = resolveModernFont(FontRole.DISPLAY_CONDENSED, 196f, 0.045f);
+        quoteFont = fitFontToWidth(g, quoteFont, upperQuote, usableW, 96f);
+        g.setFont(quoteFont);
+        FontMetrics qfm = g.getFontMetrics();
+        int quoteY = Math.round(332f + qfm.getAscent() * 0.24f);
+        drawCenteredText(g, upperQuote, w, quoteY, new Color(248, 250, 253), new Color(0, 0, 0, 225));
+
+        // Sleek signature accent underline bar anchoring the composition cleanly
+        int accentBarW = Math.min(usableW - 120, Math.max(320, Math.round(qfm.stringWidth(upperQuote) * 0.52f)));
+        g.setPaint(new GradientPaint(
+                w / 2f - accentBarW * 0.5f, 444, cleanAccent,
+                w / 2f + accentBarW * 0.5f, 444, blendColor(cleanAccent, new Color(224, 52, 46), 0.35f)
+        ));
+        g.fillRect((w - accentBarW) / 2, 444, accentBarW, 8);
 
         g.dispose();
-        Texture2D tex = toClampTexture(img);
-        tex.setAnisotropicFilter(16);
-        return tex;
+        return toCrispSignageTexture(img, "Signage_PosterHeader_" + personality.replaceAll("\\W+", "_"));
     }
 
     public static BufferedImage loadPosterBufferedImage(String resourcePath) {
@@ -1988,14 +2259,12 @@ public final class GymTextureGenerator {
 
     /**
      * Enhances legend poster photographs with high-quality bicubic upscaling (to >= 1024px tall)
-     * and gentle edge-preserving luminance unsharp masking so existing artwork stays faithful
-     * while rendering crisply without pixelation or softness at close gameplay range.
+     * and gentle edge-preserving luminance unsharp masking, then generates linear-light mipmaps
+     * with EdgeClamp + locked 16x anisotropic filtering so photos stay sharp at every distance.
      */
     public static Texture2D toPosterTexture(BufferedImage img) {
         BufferedImage enhanced = enhancePosterImage(img);
-        Texture2D tex = toClampTexture(enhanced);
-        tex.setAnisotropicFilter(16);
-        return tex;
+        return toCrispSignageTexture(enhanced, "Poster_Photo");
     }
 
     private static BufferedImage enhancePosterImage(BufferedImage src) {
@@ -2056,58 +2325,75 @@ public final class GymTextureGenerator {
         return sharpened;
     }
 
-    /** Interactive Fitness Challenge Kiosk display screen texture (2048x1280). */
+    /** Interactive Fitness Challenge Kiosk display screen texture (power-of-two 2048x1024, logical aspect-matched to 0.88x0.58). */
     public static Texture2D createChallengeBoardTexture() {
-        int w = 1536;
-        int h = 960;
+        int w = 2048;
+        int h = 1024;
+        int logicalW = Math.round(h * (0.88f / 0.58f)); // 1554
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = prepareGraphics(img);
+        g.scale((double) w / (double) logicalW, 1.0);
 
-        GradientPaint bg = new GradientPaint(0, 0, new Color(14, 18, 28), 0, h, new Color(26, 32, 46));
-        g.setPaint(bg);
-        g.fillRect(0, 0, w, h);
+        g.setPaint(new LinearGradientPaint(0, 0, 0, h,
+                new float[]{0f, 1f}, new Color[]{new Color(14, 17, 24), new Color(20, 24, 34)}));
+        g.fillRect(0, 0, logicalW, h);
 
-        g.setColor(new Color(230, 126, 34));
-        g.fillRect(0, 0, w, 162);
-        g.setColor(new Color(20, 22, 26));
-        g.setFont(new Font("SansSerif", Font.BOLD, 80));
-        drawCenteredText(g, "IRON TITAN CHALLENGES", w, 110, new Color(20, 22, 26), new Color(0, 0, 0, 0));
+        g.setColor(new Color(216, 52, 46));
+        g.fillRect(0, 0, logicalW, 168);
+        g.setColor(new Color(240, 182, 74));
+        g.fillRect(0, 168, logicalW, 8);
+
+        Font topFont = resolveModernFont(FontRole.DISPLAY_CONDENSED, 96f, 0.08f);
+        topFont = fitFontToWidth(g, topFont, "IRON TITAN CHALLENGES", logicalW - 120, 56f);
+        g.setFont(topFont);
+        drawCenteredText(g, "IRON TITAN CHALLENGES", logicalW, 118, new Color(248, 250, 253), new Color(0, 0, 0, 160));
 
         String[][] cols = {
                 {"STRENGTH", "Bench Showdown", "Deadlift Power", "Barbell Squat", "Shoulder Press"},
                 {"ENDURANCE", "Treadmill Sprint", "Spin Cycle", "Outdoor Plank", "Real Time Track"},
                 {"STREET REPS", "Max Push-Ups", "Pull-Up Duel", "Turf Squats", "vs NPC Rivals"}
         };
-        Color[] accents = {new Color(232, 74, 62), new Color(56, 178, 224), new Color(76, 204, 114)};
+        Color[] accents = {new Color(220, 56, 50), new Color(64, 168, 224), new Color(76, 198, 116)};
+        int colW = 468;
+        int gap = 36;
+        int startX = (logicalW - (colW * 3 + gap * 2)) / 2;
         for (int c = 0; c < 3; c++) {
-            int cx = 54 + c * 486;
-            g.setColor(new Color(32, 38, 52));
-            g.fillRoundRect(cx, 204, 456, 578, 26, 26);
+            int cx = startX + c * (colW + gap);
+            g.setColor(new Color(26, 30, 42));
+            g.fillRoundRect(cx, 214, colW, 608, 22, 22);
+            g.setColor(new Color(58, 66, 82));
+            g.setStroke(new BasicStroke(3f));
+            g.drawRoundRect(cx, 214, colW, 608, 22, 22);
             g.setColor(accents[c]);
-            g.fillRoundRect(cx, 204, 456, 86, 26, 26);
-            g.setFont(new Font("SansSerif", Font.BOLD, 44));
+            g.fillRoundRect(cx, 214, colW, 92, 22, 22);
+
+            Font catFont = resolveModernFont(FontRole.DISPLAY_CONDENSED, 52f, 0.08f);
+            g.setFont(catFont);
             g.setColor(Color.WHITE);
             FontMetrics fm = g.getFontMetrics();
-            g.drawString(cols[c][0], cx + (456 - fm.stringWidth(cols[c][0])) / 2, 262);
+            g.drawString(cols[c][0], cx + (colW - fm.stringWidth(cols[c][0])) / 2, 278);
 
-            g.setFont(new Font("SansSerif", Font.PLAIN, 38));
+            Font rowFont = resolveModernFont(FontRole.SUPPORT_SEMIBOLD, 40f, 0.03f);
+            g.setFont(rowFont);
             for (int r = 1; r < cols[c].length; r++) {
-                g.setColor(new Color(226, 234, 244));
-                g.drawString("• " + cols[c][r], cx + 36, 322 + r * 102);
+                g.setColor(new Color(232, 238, 246));
+                g.drawString("•  " + cols[c][r], cx + 32, 344 + r * 106);
             }
         }
 
-        g.setColor(new Color(42, 52, 70));
-        g.fillRoundRect(240, 816, 1056, 102, 28, 28);
-        g.setColor(new Color(250, 204, 72));
-        g.setFont(new Font("SansSerif", Font.BOLD, 46));
-        drawCenteredText(g, "PRESS [E] OR [C] TO COMPETE & WIN PRIZES", w, 884,
-                new Color(250, 204, 72), new Color(0, 0, 0, 130));
+        g.setColor(new Color(30, 36, 48));
+        g.fillRoundRect(110, 862, logicalW - 220, 114, 24, 24);
+        g.setColor(new Color(240, 182, 74));
+        g.setStroke(new BasicStroke(4f));
+        g.drawRoundRect(110, 862, logicalW - 220, 114, 24, 24);
+        Font footFont = resolveModernFont(FontRole.SUPPORT_SEMIBOLD, 44f, 0.07f);
+        footFont = fitFontToWidth(g, footFont, "PRESS [E] OR [C] TO COMPETE & WIN PRIZES", logicalW - 280, 28f);
+        g.setFont(footFont);
+        drawCenteredText(g, "PRESS [E] OR [C] TO COMPETE & WIN PRIZES", logicalW, 936,
+                new Color(248, 206, 88), new Color(0, 0, 0, 160));
 
         g.dispose();
-        Texture2D tex = toClampTexture(img);
-        tex.setAnisotropicFilter(16);
-        return tex;
+        return toCrispSignageTexture(img, "Signage_ChallengeBoard");
     }
 
     // =========================================================================
@@ -2197,8 +2483,111 @@ public final class GymTextureGenerator {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
         g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
         return g;
+    }
+
+    private static Map<String, Font> getInstalledFonts() {
+        Map<String, Font> map = installedFontMap;
+        if (map != null) {
+            return map;
+        }
+        Map<String, Font> loaded = new HashMap<>();
+        try {
+            Font[] all = GraphicsEnvironment.getLocalGraphicsEnvironment().getAllFonts();
+            for (Font f : all) {
+                loaded.putIfAbsent(f.getFontName().toLowerCase(), f);
+                loaded.putIfAbsent(f.getFamily().toLowerCase(), f);
+            }
+        } catch (Throwable ignored) {
+        }
+        installedFontMap = loaded;
+        return loaded;
+    }
+
+    private static Font resolveModernFont(FontRole role, float size, float tracking) {
+        String[] candidates = switch (role) {
+            case DISPLAY_CONDENSED -> new String[]{
+                    "Bebas Neue", "Oswald Bold", "Oswald", "Anton", "Montserrat ExtraBold",
+                    "Franklin Gothic Demi Cond", "Franklin Gothic Heavy", "Segoe UI Black", "Bahnschrift"
+            };
+            case DISPLAY_BOLD -> new String[]{
+                    "Montserrat ExtraBold", "Montserrat Bold", "Montserrat", "Inter ExtraBold", "Inter Bold",
+                    "Segoe UI Black", "Franklin Gothic Heavy", "Segoe UI Bold", "Bahnschrift"
+            };
+            case SUPPORT_SEMIBOLD -> new String[]{
+                    "Montserrat SemiBold", "Montserrat Medium", "Inter SemiBold", "Inter Medium",
+                    "Segoe UI Semibold", "Franklin Gothic Medium", "Segoe UI Bold", "Bahnschrift"
+            };
+            case BODY_CLEAN -> new String[]{
+                    "Inter", "Montserrat", "Segoe UI", "Bahnschrift"
+            };
+        };
+
+        Map<String, Font> fonts = getInstalledFonts();
+        Font chosen = null;
+        for (String name : candidates) {
+            Font f = fonts.get(name.toLowerCase());
+            if (f != null) {
+                chosen = f;
+                break;
+            }
+        }
+        if (chosen == null) {
+            chosen = new Font(Font.SANS_SERIF, Font.BOLD, Math.round(size));
+        }
+
+        Map<TextAttribute, Object> attrs = new HashMap<>();
+        attrs.put(TextAttribute.SIZE, size);
+        attrs.put(TextAttribute.TRACKING, tracking);
+        attrs.put(TextAttribute.KERNING, TextAttribute.KERNING_ON);
+        return chosen.deriveFont(attrs);
+    }
+
+    private static Font fitFontToWidth(Graphics2D g, Font font, String text, int maxWidth, float minSize) {
+        Font cur = font;
+        float size = cur.getSize2D();
+        g.setFont(cur);
+        int textW = g.getFontMetrics().stringWidth(text);
+        if (textW > maxWidth && textW > 0) {
+            float ratio = (float) maxWidth / (float) textW;
+            float nextSize = Math.max(minSize, size * ratio * 0.985f);
+            cur = cur.deriveFont(nextSize);
+            g.setFont(cur);
+            while (g.getFontMetrics().stringWidth(text) > maxWidth && nextSize > minSize) {
+                nextSize = Math.max(minSize, nextSize - 2f);
+                cur = cur.deriveFont(nextSize);
+                g.setFont(cur);
+            }
+        }
+        return cur;
+    }
+
+    private static void drawCornerBrackets(Graphics2D g, int x, int y, int w, int h,
+                                           int len, float stroke, Color color) {
+        g.setColor(color);
+        g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_SQUARE, BasicStroke.JOIN_MITER));
+        // Top-left
+        g.drawLine(x, y, x + len, y);
+        g.drawLine(x, y, x, y + len);
+        // Top-right
+        g.drawLine(x + w - len, y, x + w, y);
+        g.drawLine(x + w, y, x + w, y + len);
+        // Bottom-left
+        g.drawLine(x, y + h - len, x, y + h);
+        g.drawLine(x, y + h, x + len, y + h);
+        // Bottom-right
+        g.drawLine(x + w - len, y + h, x + w, y + h);
+        g.drawLine(x + w, y + h - len, x + w, y + h);
+    }
+
+    private static Color blendColor(Color a, Color b, float t) {
+        float k = clamp01(t);
+        int r = clampByte(Math.round(a.getRed() * (1f - k) + b.getRed() * k));
+        int gr = clampByte(Math.round(a.getGreen() * (1f - k) + b.getGreen() * k));
+        int bl = clampByte(Math.round(a.getBlue() * (1f - k) + b.getBlue() * k));
+        return new Color(r, gr, bl);
     }
 
     private static void drawCenteredText(Graphics2D g, String text, int width, int y, Color fg, Color shadow) {
@@ -2206,10 +2595,146 @@ public final class GymTextureGenerator {
         int x = (width - fm.stringWidth(text)) / 2;
         if (shadow.getAlpha() > 0) {
             g.setColor(shadow);
-            g.drawString(text, x + 5, y + 5);
+            g.drawString(text, x + 4, y + 5);
         }
         g.setColor(fg);
         g.drawString(text, x, y);
+    }
+
+    /**
+     * Generates a true linear-light mipmap pyramid for posters & signage so bright typography on
+     * dark backgrounds never darkens, shimmers, or vanishes at medium/far camera distances.
+     * Tagged with "Signage_..." / "Poster_..." and locked at 16x anisotropic filtering.
+     */
+    public static Texture2D toCrispSignageTexture(BufferedImage img, String textureName) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+
+        // Compute total mip chain dimensions & buffer size
+        List<int[]> dims = new ArrayList<>();
+        int cw = w;
+        int ch = h;
+        int totalBytes = 0;
+        while (true) {
+            dims.add(new int[]{cw, ch});
+            totalBytes += cw * ch * 4;
+            if (cw == 1 && ch == 1) {
+                break;
+            }
+            cw = Math.max(1, cw >> 1);
+            ch = Math.max(1, ch >> 1);
+        }
+
+        int[] mipSizes = new int[dims.size()];
+        ByteBuffer buf = BufferUtils.createByteBuffer(totalBytes);
+
+        // Level 0: decode sRGB pixels into linear working arrays and write level 0 bottom-to-top
+        int[] raw = new int[w * h];
+        img.getRGB(0, 0, w, h, raw, 0, w);
+        float[] curR = new float[w * h];
+        float[] curG = new float[w * h];
+        float[] curB = new float[w * h];
+        float[] curA = new float[w * h];
+
+        for (int i = 0; i < raw.length; i++) {
+            int argb = raw[i];
+            curR[i] = SRGB_TO_LINEAR_LUT[(argb >> 16) & 0xFF];
+            curG[i] = SRGB_TO_LINEAR_LUT[(argb >> 8) & 0xFF];
+            curB[i] = SRGB_TO_LINEAR_LUT[argb & 0xFF];
+            curA[i] = ((argb >> 24) & 0xFF) / 255.0f;
+        }
+        mipSizes[0] = w * h * 4;
+        for (int y = h - 1; y >= 0; y--) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int argb = raw[row + x];
+                buf.put((byte) ((argb >> 16) & 0xFF));
+                buf.put((byte) ((argb >> 8) & 0xFF));
+                buf.put((byte) (argb & 0xFF));
+                buf.put((byte) ((argb >> 24) & 0xFF));
+            }
+        }
+
+        // Subsequent mip levels: exact linear-light area box filter (handles both POT & NPOT cleanly)
+        int prevW = w;
+        int prevH = h;
+        for (int level = 1; level < dims.size(); level++) {
+            int nw = dims.get(level)[0];
+            int nh = dims.get(level)[1];
+            float[] nextR = new float[nw * nh];
+            float[] nextG = new float[nw * nh];
+            float[] nextB = new float[nw * nh];
+            float[] nextA = new float[nw * nh];
+
+            float scaleX = (float) prevW / (float) nw;
+            float scaleY = (float) prevH / (float) nh;
+
+            for (int ny = 0; ny < nh; ny++) {
+                int sy0 = Math.min(prevH - 1, (int) Math.floor(ny * scaleY));
+                int sy1 = Math.min(prevH, Math.max(sy0 + 1, (int) Math.ceil((ny + 1) * scaleY)));
+                for (int nx = 0; nx < nw; nx++) {
+                    int sx0 = Math.min(prevW - 1, (int) Math.floor(nx * scaleX));
+                    int sx1 = Math.min(prevW, Math.max(sx0 + 1, (int) Math.ceil((nx + 1) * scaleX)));
+
+                    float sr = 0f, sg = 0f, sb = 0f, sa = 0f;
+                    int count = 0;
+                    for (int sy = sy0; sy < sy1; sy++) {
+                        int sRow = sy * prevW;
+                        for (int sx = sx0; sx < sx1; sx++) {
+                            int idx = sRow + sx;
+                            sr += curR[idx];
+                            sg += curG[idx];
+                            sb += curB[idx];
+                            sa += curA[idx];
+                            count++;
+                        }
+                    }
+                    float inv = 1.0f / Math.max(1, count);
+                    int dstIdx = ny * nw + nx;
+                    nextR[dstIdx] = sr * inv;
+                    nextG[dstIdx] = sg * inv;
+                    nextB[dstIdx] = sb * inv;
+                    nextA[dstIdx] = sa * inv;
+                }
+            }
+
+            mipSizes[level] = nw * nh * 4;
+            for (int y = nh - 1; y >= 0; y--) {
+                int row = y * nw;
+                for (int x = 0; x < nw; x++) {
+                    int idx = row + x;
+                    buf.put((byte) linearToSrgbByte(nextR[idx]));
+                    buf.put((byte) linearToSrgbByte(nextG[idx]));
+                    buf.put((byte) linearToSrgbByte(nextB[idx]));
+                    buf.put((byte) clampByte(Math.round(nextA[idx] * 255.0f)));
+                }
+            }
+
+            curR = nextR;
+            curG = nextG;
+            curB = nextB;
+            curA = nextA;
+            prevW = nw;
+            prevH = nh;
+        }
+
+        buf.flip();
+        Image jmeImg = new Image(Image.Format.RGBA8, w, h, buf, mipSizes, ColorSpace.sRGB);
+        Texture2D tex = new Texture2D(jmeImg);
+        tex.setName(textureName);
+        tex.setWrap(Texture.WrapMode.EdgeClamp);
+        tex.setMagFilter(Texture.MagFilter.Bilinear);
+        tex.setMinFilter(Texture.MinFilter.Trilinear);
+        tex.setAnisotropicFilter(16);
+        return tex;
+    }
+
+    private static int linearToSrgbByte(float lin) {
+        float c = clamp01(lin);
+        float srgb = (c <= 0.0031308f)
+                ? (c * 12.92f)
+                : (1.055f * (float) Math.pow(c, 1.0 / 2.4) - 0.055f);
+        return clampByte(Math.round(srgb * 255.0f));
     }
 
     private static void drawOutlinedCenteredText(Graphics2D g, Font font, String text, int width, int y,
@@ -2230,7 +2755,11 @@ public final class GymTextureGenerator {
 
     private static Texture2D toRepeatedTexture(BufferedImage img, ColorSpace colorSpace) {
         Image jmeImg = toJmeImage(img, colorSpace);
+        ByteBuffer srcBuf = jmeImg.getData(0);
         MipMapGenerator.generateMipMaps(jmeImg);
+        if (srcBuf != null && jmeImg.getData(0) != srcBuf) {
+            BufferUtils.destroyDirectBuffer(srcBuf);
+        }
         Texture2D tex = new Texture2D(jmeImg);
         tex.setWrap(Texture.WrapMode.Repeat);
         tex.setMagFilter(Texture.MagFilter.Bilinear);
@@ -2241,7 +2770,11 @@ public final class GymTextureGenerator {
 
     private static Texture2D toClampTexture(BufferedImage img) {
         Image jmeImg = toJmeImage(img, ColorSpace.sRGB);
+        ByteBuffer srcBuf = jmeImg.getData(0);
         MipMapGenerator.generateMipMaps(jmeImg);
+        if (srcBuf != null && jmeImg.getData(0) != srcBuf) {
+            BufferUtils.destroyDirectBuffer(srcBuf);
+        }
         Texture2D tex = new Texture2D(jmeImg);
         tex.setWrap(Texture.WrapMode.Clamp);
         tex.setMagFilter(Texture.MagFilter.Bilinear);

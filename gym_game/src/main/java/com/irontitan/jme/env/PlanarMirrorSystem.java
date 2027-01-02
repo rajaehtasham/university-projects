@@ -3,10 +3,12 @@ package com.irontitan.jme.env;
 import com.irontitan.jme.GymVisualPipeline.QualityLevel;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Plane;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Camera.FrustumIntersect;
@@ -66,10 +68,12 @@ public final class PlanarMirrorSystem {
             this.worldPlane = new Plane();
             this.worldPlane.setOriginNormal(this.centerWorld, this.normalWorld);
             this.clipPlane = new Plane();
-            this.clipPlane.setOriginNormal(this.centerWorld.add(this.normalWorld.mult(-0.02f)), this.normalWorld);
+            this.clipPlane.setOriginNormal(this.centerWorld.add(this.normalWorld.mult(-0.015f)), this.normalWorld);
             this.maxRenderDistance = maxRenderDistance;
         }
     }
+
+    private static final float GLASS_LOCAL_Z = 0.008f;
 
     private final AssetManager assetManager;
     private final RenderManager renderManager;
@@ -78,6 +82,8 @@ public final class PlanarMirrorSystem {
     private final List<MirrorSurface> mirrors = new ArrayList<>();
     private final List<MirrorSurface> visibleScratch = new ArrayList<>();
     private QualityLevel qualityLevel = QualityLevel.HIGH;
+    private int lastViewportW = 1920;
+    private int lastViewportH = 1080;
     private int frameCounter = 0;
 
     // Scratch vectors for zero-allocation per-frame reflection math
@@ -115,13 +121,13 @@ public final class PlanarMirrorSystem {
                 -width * 0.5f - frameThick * 0.5f, 0f, -0.005f, frameMat);
         addFrameBar(frameHolder, name + "_FrameRight", frameThick, height, frameDepth,
                 width * 0.5f + frameThick * 0.5f, 0f, -0.005f, frameMat);
-        addFrameBar(frameHolder, name + "_BackPlate", width + frameThick * 1.6f, height + frameThick * 1.6f, 0.025f,
-                0f, 0f, -0.022f, frameMat);
+        addFrameBar(frameHolder, name + "_BackPlate", width + frameThick * 1.6f, height + frameThick * 1.6f, 0.020f,
+                0f, 0f, -0.024f, frameMat);
 
         if (panels > 1) {
             for (int i = 1; i < panels; i++) {
                 float sx = -width * 0.5f + (width * i) / panels;
-                addFrameBar(frameHolder, name + "_Seam_" + i, 0.010f, height, 0.012f, sx, 0f, 0.006f, frameMat);
+                addFrameBar(frameHolder, name + "_Seam_" + i, 0.010f, height, 0.010f, sx, 0f, 0.010f, frameMat);
             }
         }
 
@@ -142,22 +148,27 @@ public final class PlanarMirrorSystem {
 
         Quad glassQuad = new Quad(width, height);
         Geometry glassGeo = new Geometry(name + "_Glass", glassQuad);
-        glassGeo.setLocalTranslation(-width * 0.5f, -height * 0.5f, 0.003f);
+        glassGeo.setLocalTranslation(-width * 0.5f, -height * 0.5f, GLASS_LOCAL_Z);
         glassGeo.setShadowMode(ShadowMode.Off);
 
         Material mirrorMat = new Material(assetManager, "Shaders/Gym/PlanarMirror.j3md");
-        mirrorMat.setColor("MirrorTint", new ColorRGBA(0.92f, 0.95f, 0.97f, 1.0f));
-        mirrorMat.setFloat("Reflectivity", 0.90f);
+        mirrorMat.setColor("MirrorTint", new ColorRGBA(0.96f, 0.98f, 0.99f, 1.0f));
+        mirrorMat.setFloat("Reflectivity", 0.95f);
         mirrorMat.setMatrix4("MirrorViewProj", new Matrix4f());
+        mirrorMat.getAdditionalRenderState().setDepthTest(true);
+        mirrorMat.getAdditionalRenderState().setDepthWrite(true);
+        mirrorMat.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Off);
+        mirrorMat.getAdditionalRenderState().setPolyOffset(-0.5f, -0.5f);
         glassGeo.setMaterial(mirrorMat);
         glassHolder.attachChild(glassGeo);
 
         mirrorsRoot.attachChild(glassHolder);
 
         Vector3f normalWorld = rot.mult(Vector3f.UNIT_Z).normalizeLocal();
-        Vector3f centerWorld = new Vector3f(centerX, centerY, centerZ);
-        MirrorSurface surface = new MirrorSurface(name, glassHolder, glassGeo, mirrorMat, centerWorld, normalWorld, maxDist);
-        int[] dims = getResolutionForQuality(qualityLevel);
+        // Align reflection plane precisely with the physical glass quad surface (eliminates reflection parallax offset)
+        Vector3f glassCenterWorld = new Vector3f(centerX, centerY, centerZ).addLocal(normalWorld.mult(GLASS_LOCAL_Z));
+        MirrorSurface surface = new MirrorSurface(name, glassHolder, glassGeo, mirrorMat, glassCenterWorld, normalWorld, maxDist);
+        int[] dims = getResolutionForQuality(qualityLevel, lastViewportW, lastViewportH);
         allocateRenderTarget(surface, dims[0], dims[1]);
         mirrors.add(surface);
         return glassHolder;
@@ -172,14 +183,31 @@ public final class PlanarMirrorSystem {
         parent.attachChild(geo);
     }
 
-    /** Aspect-matched 16:9 rectangular reflection resolution eliminates horizontal mirror blur! */
-    private int[] getResolutionForQuality(QualityLevel level) {
-        return switch (level) {
-            case LOW -> new int[]{512, 288};
-            case MEDIUM -> new int[]{768, 432};
-            case HIGH -> new int[]{1024, 576};
-            case ULTRA -> new int[]{1440, 810};
+    /**
+     * Viewport-aspect-matched high-clarity reflection resolution eliminates mirror blur & horizontal stretch.
+     * Balances crisp real-time clarity with smooth performance across integrated and discrete GPUs.
+     */
+    private int[] getResolutionForQuality(QualityLevel level, int viewportW, int viewportH) {
+        int vw = Math.max(640, viewportW);
+        int vh = Math.max(360, viewportH);
+        float scale = switch (level) {
+            case LOW -> 0.42f;
+            case MEDIUM -> 0.54f;
+            case HIGH -> 0.64f;
+            case ULTRA -> 0.85f;
         };
+        int maxW = switch (level) {
+            case LOW -> 768;
+            case MEDIUM -> 1024;
+            case HIGH -> 1228;
+            case ULTRA -> 1632;
+        };
+        int w = Math.min(maxW, Math.max(512, Math.round(vw * scale)));
+        int h = Math.max(288, Math.round(w * (vh / (float) vw)));
+        // Ensure even dimensions for clean GPU FBO alignment
+        w = w & ~1;
+        h = h & ~1;
+        return new int[]{w, h};
     }
 
     private void allocateRenderTarget(MirrorSurface surface, int w, int h) {
@@ -190,27 +218,28 @@ public final class PlanarMirrorSystem {
         surface.texH = h;
         surface.renderedOnce = false;
         surface.reflCam = new Camera(w, h);
-        surface.reflCam.setFrustumPerspective(48f, (float) w / h, 0.14f, 120f);
+        surface.reflCam.setFrustumPerspective(48f, (float) w / h, 0.14f, 140f);
 
-        // High-efficiency RGBA8 on Low-High (half VRAM & bandwidth on integrated GPUs!), HDR RGBA16F on Ultra
-        Image.Format texFmt = (qualityLevel == QualityLevel.ULTRA) ? Image.Format.RGBA16F : Image.Format.RGBA8;
-        surface.reflTex = new Texture2D(w, h, texFmt);
+        // Packed 32-bit float HDR (RGB111110F) on Low-High gives full linear HDR precision at half RGBA16F bandwidth!
+        Image.Format hdrFmt = (qualityLevel == QualityLevel.ULTRA) ? Image.Format.RGBA16F : Image.Format.RGB111110F;
+        surface.reflTex = new Texture2D(w, h, hdrFmt);
         surface.reflTex.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
         surface.reflTex.setMagFilter(Texture.MagFilter.Bilinear);
         surface.reflTex.setWrap(Texture.WrapMode.EdgeClamp);
 
         surface.reflFb = new FrameBuffer(w, h, 1);
-        surface.reflFb.setDepthTarget(FrameBufferTarget.newTarget(Image.Format.Depth));
+        surface.reflFb.setDepthTarget(FrameBufferTarget.newTarget(Image.Format.Depth24));
         surface.reflFb.addColorTarget(FrameBufferTarget.newTarget(surface.reflTex));
 
         surface.reflView = renderManager.createPreView("MirrorView_" + surface.name, surface.reflCam);
         surface.reflView.setClearFlags(true, true, true);
-        surface.reflView.setBackgroundColor(new ColorRGBA(0.06f, 0.07f, 0.09f, 1.0f));
+        surface.reflView.setBackgroundColor(new ColorRGBA(0.08f, 0.09f, 0.11f, 1.0f));
         surface.reflView.setOutputFrameBuffer(surface.reflFb);
         surface.reflView.attachScene(reflectionScene);
         surface.reflView.setEnabled(false);
 
         surface.mirrorMat.setTexture("ReflectionMap", surface.reflTex);
+        surface.mirrorMat.setVector2("TexelSize", new Vector2f(1.0f / w, 1.0f / h));
     }
 
     public void setQualityLevel(QualityLevel level) {
@@ -218,7 +247,11 @@ public final class PlanarMirrorSystem {
             return;
         }
         this.qualityLevel = level;
-        int[] dims = getResolutionForQuality(level);
+        reallocateAllMirrors();
+    }
+
+    private void reallocateAllMirrors() {
+        int[] dims = getResolutionForQuality(qualityLevel, lastViewportW, lastViewportH);
         for (MirrorSurface s : mirrors) {
             allocateRenderTarget(s, dims[0], dims[1]);
         }
@@ -226,16 +259,38 @@ public final class PlanarMirrorSystem {
 
     public void update(Camera mainCam) {
         frameCounter++;
+        int mainW = Math.max(1, mainCam.getWidth());
+        int mainH = Math.max(1, mainCam.getHeight());
+        if (mainW != lastViewportW || mainH != lastViewportH) {
+            lastViewportW = mainW;
+            lastViewportH = mainH;
+            reallocateAllMirrors();
+        }
+
         Vector3f camPos = mainCam.getLocation();
         Vector3f camDir = mainCam.getDirection();
         Vector3f camUp = mainCam.getUp();
-        float aspect = (float) mainCam.getWidth() / Math.max(1, mainCam.getHeight());
+        float aspect = (float) mainW / mainH;
         float mainFov = mainCam.getFov() > 1f ? mainCam.getFov() : 48f;
+        float mainNear = mainCam.getFrustumNear() > 0.01f ? mainCam.getFrustumNear() : 0.14f;
+        // Indoor gym reflections never need > 44m far clip (avoids rendering distant outdoor courtyard in indoor mirrors!)
+        float mainFar = 44f;
+
+        boolean camInsideLocker = (camPos.z > 6.72f && camPos.x >= -4.55f && camPos.x <= 5.15f);
+        boolean camFarOutsideLocker = (camPos.z < 3.60f);
 
         visibleScratch.clear();
         for (int i = 0; i < mirrors.size(); i++) {
             MirrorSurface s = mirrors.get(i);
             s.reflView.setEnabled(false);
+
+            boolean isLockerMirror = s.name.startsWith("Locker");
+            if (camInsideLocker && !isLockerMirror) {
+                continue;
+            }
+            if (camFarOutsideLocker && isLockerMirror) {
+                continue;
+            }
 
             float signedDist = s.worldPlane.pseudoDistance(camPos);
             if (signedDist <= 0.05f) {
@@ -260,21 +315,30 @@ public final class PlanarMirrorSystem {
             visibleScratch.sort(Comparator.comparingDouble(m -> m.lastDist));
         }
 
-        // Budget active mirror passes per frame by distance (always renders any uninitialized mirror immediately!)
+        // Primary close mirror ALWAYS renders every frame (zero lag during posing/lifting!);
+        // Secondary distant mirrors share budget cleanly for smooth 60 FPS!
         int maxFullRate = switch (qualityLevel) {
             case LOW -> 1;
             case MEDIUM -> 1;
+            case HIGH -> 1;
+            case ULTRA -> 2;
+        };
+        int maxMirrorsPerFrame = switch (qualityLevel) {
+            case LOW -> 1;
+            case MEDIUM -> 1;
             case HIGH -> 2;
-            case ULTRA -> 4;
+            case ULTRA -> 3;
         };
 
-        for (int i = 0; i < visibleScratch.size(); i++) {
+        int renderedCount = 0;
+        for (int i = 0; i < visibleScratch.size() && renderedCount < maxMirrorsPerFrame; i++) {
             MirrorSurface s = visibleScratch.get(i);
-            boolean throttleThisFrame = (qualityLevel == QualityLevel.LOW && (frameCounter & 1) != 0)
-                    || (i >= maxFullRate && ((frameCounter + i) & 1) != 0);
+            boolean closeActive = (s.lastDist <= 6.5f);
+            boolean throttleThisFrame = (!closeActive && i >= maxFullRate && ((frameCounter + i) & 1) != 0);
             if (throttleThisFrame && s.renderedOnce) {
                 continue;
             }
+            renderedCount++;
 
             float signedDist = s.worldPlane.pseudoDistance(camPos);
             Vector3f n = s.normalWorld;
@@ -289,7 +353,7 @@ public final class PlanarMirrorSystem {
             tmpLeft.set(tmpUp).crossLocal(tmpDir).normalizeLocal();
             tmpUp.set(tmpDir).crossLocal(tmpLeft).normalizeLocal();
 
-            s.reflCam.setFrustumPerspective(mainFov, aspect, 0.14f, 120f);
+            s.reflCam.setFrustumPerspective(mainFov, aspect, mainNear, mainFar);
             s.reflCam.setLocation(tmpPos);
             s.reflCam.setAxes(tmpLeft, tmpUp, tmpDir);
             s.reflCam.update();

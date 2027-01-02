@@ -33,13 +33,32 @@ public class CharacterModelFactory {
         private final Node rootNode;
         private final CharacterAnimationController animController;
         private final SkinningControl skinningControl;
+        private final CharacterAppearance appearance;
+        private final CharacterAssetManager assets;
+        private final Geometry mainBodyGeo;
+        private final Node garmentHost;
+        private Geometry upperGarmentGeo;
+        private final Material clothedBodyMat;
+        private Material shirtlessBodyMat;
 
         public CharacterInstance(Node rootNode,
                                  CharacterAnimationController animController,
-                                 SkinningControl skinningControl) {
+                                 SkinningControl skinningControl,
+                                 CharacterAppearance appearance,
+                                 CharacterAssetManager assets,
+                                 Geometry mainBodyGeo,
+                                 Node garmentHost,
+                                 Geometry upperGarmentGeo,
+                                 Material clothedBodyMat) {
             this.rootNode = rootNode;
             this.animController = animController;
             this.skinningControl = skinningControl;
+            this.appearance = appearance;
+            this.assets = assets;
+            this.mainBodyGeo = mainBodyGeo;
+            this.garmentHost = garmentHost;
+            this.upperGarmentGeo = upperGarmentGeo;
+            this.clothedBodyMat = clothedBodyMat;
         }
 
         public Node getRootNode() {
@@ -52,6 +71,68 @@ public class CharacterModelFactory {
 
         public SkinningControl getSkinningControl() {
             return skinningControl;
+        }
+
+        public CharacterAppearance getAppearance() {
+            return appearance;
+        }
+
+        public Geometry getMainBodyGeo() {
+            return mainBodyGeo;
+        }
+
+        public Node getGarmentHost() {
+            return garmentHost;
+        }
+
+        public Geometry getUpperGarmentGeo() {
+            return upperGarmentGeo;
+        }
+
+        public Material getClothedBodyMat() {
+            return clothedBodyMat;
+        }
+
+        public Material getOrCreateShirtlessBodyMat() {
+            if (shirtlessBodyMat == null && assets != null && appearance != null) {
+                shirtlessBodyMat = assets.getShirtlessBodyMaterial(
+                        appearance.getBodyType(),
+                        appearance.getMuscleDefinition(),
+                        appearance.getSkinTone()
+                );
+            }
+            return shirtlessBodyMat;
+        }
+
+        /**
+         * Safely swaps the upper garment mesh & material on the existing SkinningControl
+         * without duplicating meshes or replacing the character model.
+         */
+        public boolean replaceUpperGarment(CharacterAppearance.UpperGarment newStyle) {
+            if (assets == null || appearance == null || garmentHost == null || skinningControl == null || newStyle == null) {
+                return false;
+            }
+            Mesh newMesh = assets.getUpperGarmentMesh(appearance.getBodyType(), newStyle);
+            if (newMesh == null) {
+                return false;
+            }
+            if (upperGarmentGeo != null) {
+                upperGarmentGeo.removeFromParent();
+            }
+            Geometry geo = new Geometry("UpperGarment_" + newStyle.name(), newMesh);
+            geo.setMaterial(assets.getUpperGarmentMaterial(
+                    newStyle, appearance.getTopColor(), appearance.getTopAccentColor()));
+            geo.setShadowMode(ShadowMode.Cast);
+            garmentHost.attachChild(geo);
+            this.upperGarmentGeo = geo;
+
+            // Re-bind SkinningControl cleanly so GPU skinning includes the new upper garment mesh
+            Spatial skinHost = skinningControl.getSpatial();
+            if (skinHost != null) {
+                skinHost.removeControl(skinningControl);
+                skinHost.addControl(skinningControl);
+            }
+            return true;
         }
     }
 
@@ -93,14 +174,17 @@ public class CharacterModelFactory {
         applyCharacterMaterials(bodySpatial, bodyMat, eyebrowMat, eyeMat);
 
         SkinningControl skinning = findSkinningControl(bodySpatial);
+        Node garmentHost = null;
+        Geometry upperGeo = null;
         if (skinning != null) {
             // Attach precision-clipped GPU-skinned 3D upper & lower garments to the exact same Armature parent node
-            Node garmentHost = (mainBodyGeo != null && mainBodyGeo.getParent() != null)
+            garmentHost = (mainBodyGeo != null && mainBodyGeo.getParent() != null)
                     ? mainBodyGeo.getParent()
                     : (skinning.getSpatial() instanceof Node n ? n : null);
 
             if (garmentHost != null) {
-                attachSkinnedGarments(garmentHost, appearance);
+                boolean isHeroPlayer = "Player".equalsIgnoreCase(name);
+                upperGeo = attachSkinnedGarments(garmentHost, appearance, isHeroPlayer);
                 // Re-bind SkinningControl so it registers the newly attached garment Geometry targets for GPU skinning
                 Spatial skinHost = skinning.getSpatial();
                 skinHost.removeControl(skinning);
@@ -116,15 +200,17 @@ public class CharacterModelFactory {
         root.attachChild(bodySpatial);
 
         CharacterAnimationController animController = new CharacterAnimationController(skinning);
-        return new CharacterInstance(root, animController, skinning);
+        return new CharacterInstance(root, animController, skinning, appearance, assets,
+                mainBodyGeo, garmentHost, upperGeo, bodyMat);
     }
 
-    private void attachSkinnedGarments(Node host, CharacterAppearance appearance) {
+    private Geometry attachSkinnedGarments(Node host, CharacterAppearance appearance, boolean heroHighRes) {
+        Geometry upperGeo = null;
         Mesh upperMesh = assets.getUpperGarmentMesh(appearance.getBodyType(), appearance.getUpperGarment());
         if (upperMesh != null) {
-            Geometry upperGeo = new Geometry("UpperGarment_" + appearance.getUpperGarment().name(), upperMesh);
+            upperGeo = new Geometry("UpperGarment_" + appearance.getUpperGarment().name(), upperMesh);
             upperGeo.setMaterial(assets.getUpperGarmentMaterial(
-                    appearance.getUpperGarment(), appearance.getTopColor(), appearance.getTopAccentColor()));
+                    appearance.getUpperGarment(), appearance.getTopColor(), appearance.getTopAccentColor(), heroHighRes));
             upperGeo.setShadowMode(ShadowMode.Cast);
             host.attachChild(upperGeo);
         }
@@ -133,10 +219,11 @@ public class CharacterModelFactory {
         if (lowerMesh != null) {
             Geometry lowerGeo = new Geometry("LowerGarment_" + appearance.getLowerGarment().name(), lowerMesh);
             lowerGeo.setMaterial(assets.getLowerGarmentMaterial(
-                    appearance.getLowerGarment(), appearance.getBottomColor(), appearance.getBottomAccentColor()));
+                    appearance.getLowerGarment(), appearance.getBottomColor(), appearance.getBottomAccentColor(), heroHighRes));
             lowerGeo.setShadowMode(ShadowMode.Cast);
             host.attachChild(lowerGeo);
         }
+        return upperGeo;
     }
 
     private void attachSneakersToFeet(SkinningControl skinning, CharacterAppearance appearance) {

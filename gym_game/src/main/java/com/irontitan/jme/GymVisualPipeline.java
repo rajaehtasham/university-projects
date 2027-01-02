@@ -19,7 +19,7 @@ import com.jme3.post.ssao.SSAOFilter;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
-import com.jme3.shadow.DirectionalLightShadowFilter;
+import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.shadow.EdgeFilteringMode;
 
 /**
@@ -36,9 +36,9 @@ public class GymVisualPipeline {
 
     public enum QualityLevel {
         LOW("Low", 2, 10f),
-        MEDIUM("Medium", 4, 15f),
-        HIGH("High", 8, 22f),
-        ULTRA("Ultra", 16, 34f);
+        MEDIUM("Medium", 4, 14f),
+        HIGH("High", 8, 18f),
+        ULTRA("Ultra", 16, 30f);
 
         private final String label;
         private final int anisotropy;
@@ -69,9 +69,11 @@ public class GymVisualPipeline {
     }
 
     private final DirectionalLight keyLight = new DirectionalLight();
+    private final ViewPort viewPort;
     private final Node rootNode;
     private final FilterPostProcessor fpp;
-    private final DirectionalLightShadowFilter shadowFilter;
+    private final DirectionalLightShadowRenderer shadowRenderer;
+    private boolean shadowAttached = false;
     private final SSAOFilter ssaoFilter;
     private final BloomFilter bloomFilter;
     private final FogFilter fogFilter;
@@ -82,17 +84,20 @@ public class GymVisualPipeline {
     private QualityLevel qualityLevel = QualityLevel.HIGH;
 
     public GymVisualPipeline(AssetManager assetManager, ViewPort viewPort, Node rootNode, int msaaSamples) {
+        this.viewPort = viewPort;
         this.rootNode = rootNode;
         setupLights(rootNode);
+
+        // Object-aware 2048x2 cascaded shadow renderer: strictly respects ShadowMode.Cast vs Receive
+        // so characters cast grounded floor/equipment shadows with ZERO jagged self-shadow blotches on bare skin!
+        shadowRenderer = createShadowRenderer(assetManager, 2048, 2, EdgeFilteringMode.PCF4);
+        viewPort.addProcessor(shadowRenderer);
+        shadowAttached = true;
 
         fpp = new FilterPostProcessor(assetManager);
         if (msaaSamples > 1) {
             fpp.setNumSamples(msaaSamples);
         }
-
-        // Single stabilized 2048x3 cascaded shadow filter (saves VRAM over dual filters; scales edge mode & range per preset!)
-        shadowFilter = createShadowFilter(assetManager, 2048, 3, EdgeFilteringMode.PCF4);
-        fpp.addFilter(shadowFilter);
 
         // Grounded contact SSAO (weights, sneakers, bench legs, machine crevices, architectural corners)
         ssaoFilter = new SSAOFilter(1.15f, 1.50f, 0.22f, 0.06f);
@@ -111,11 +116,11 @@ public class GymVisualPipeline {
 
         // Combined ACES Filmic Tone Mapping + Contrast-Adaptive Sharpening + Natural Color Grading
         colorGradingFilter = new ColorGradingFilter();
-        colorGradingFilter.setExposure(1.06f);
-        colorGradingFilter.setContrast(1.04f);
-        colorGradingFilter.setSaturation(1.05f);
-        colorGradingFilter.setVignetteStrength(0.08f);
-        colorGradingFilter.setSharpenStrength(0.16f);
+        colorGradingFilter.setExposure(1.08f);
+        colorGradingFilter.setContrast(1.05f);
+        colorGradingFilter.setSaturation(1.06f);
+        colorGradingFilter.setVignetteStrength(0.05f);
+        colorGradingFilter.setSharpenStrength(0.18f);
         fpp.addFilter(colorGradingFilter);
 
         // Tuned post-tonemap FXAA for smooth diagonal equipment & character silhouettes
@@ -129,21 +134,38 @@ public class GymVisualPipeline {
         setQualityLevel(QualityLevel.HIGH);
     }
 
-    private DirectionalLightShadowFilter createShadowFilter(AssetManager assetManager,
-                                                            int mapSize,
-                                                            int splits,
-                                                            EdgeFilteringMode edgeMode) {
-        DirectionalLightShadowFilter sf = new DirectionalLightShadowFilter(assetManager, mapSize, splits);
-        sf.setLight(keyLight);
-        sf.setEdgeFilteringMode(edgeMode);
-        sf.setEdgesThickness(2);
-        sf.setShadowIntensity(0.44f);
-        sf.setLambda(0.68f);
-        sf.setShadowZExtend(38.0f);
-        sf.setShadowZFadeLength(7.0f);
-        sf.setEnabledStabilization(true); // Eliminates shadow edge swimming during movement!
-        sf.getPreShadowForcedRenderState().setPolyOffset(5.0f, 3.0f); // Eliminates acne on curved props & keeps grounded shadows!
-        return sf;
+    private DirectionalLightShadowRenderer createShadowRenderer(AssetManager assetManager,
+                                                                int mapSize,
+                                                                int splits,
+                                                                EdgeFilteringMode edgeMode) {
+        DirectionalLightShadowRenderer sr = new DirectionalLightShadowRenderer(assetManager, mapSize, splits);
+        sr.setLight(keyLight);
+        sr.setEdgeFilteringMode(edgeMode);
+        sr.setEdgesThickness(2);
+        sr.setShadowIntensity(0.42f);
+        sr.setLambda(0.62f);
+        sr.setShadowZExtend(32.0f);
+        sr.setShadowZFadeLength(6.0f);
+        sr.setEnabledStabilization(true); // Eliminates shadow edge swimming during movement!
+        sr.setRenderBackFacesShadows(false);
+        sr.getPreShadowForcedRenderState().setPolyOffset(4.0f, 2.5f);
+        return sr;
+    }
+
+    private void setShadowsEnabled(boolean enabled) {
+        if (enabled == shadowAttached) {
+            return;
+        }
+        if (!enabled) {
+            viewPort.removeProcessor(shadowRenderer);
+            shadowAttached = false;
+        } else {
+            // Keep exact processor order: shadowRenderer BEFORE FilterPostProcessor!
+            viewPort.removeProcessor(fpp);
+            viewPort.addProcessor(shadowRenderer);
+            viewPort.addProcessor(fpp);
+            shadowAttached = true;
+        }
     }
 
     public void setMirrorSystem(PlanarMirrorSystem mirrorSystem) {
@@ -162,37 +184,32 @@ public class GymVisualPipeline {
 
         // 2. Clean high-preserve AmbientLight multiplier (in jME PBR this scales LightProbe contribution!)
         AmbientLight ambient = new AmbientLight();
-        ambient.setColor(new ColorRGBA(0.86f, 0.88f, 0.92f, 1.0f));
+        ambient.setColor(new ColorRGBA(0.90f, 0.92f, 0.95f, 1.0f));
         rootNode.addLight(ambient);
 
         // 3. Primary overhead architectural / afternoon sunlight key light (shadow-casting, warm-neutral 4500K)
         keyLight.setDirection(new Vector3f(-0.34f, -0.88f, -0.28f).normalizeLocal());
-        keyLight.setColor(new ColorRGBA(1.24f, 1.18f, 1.08f, 1.0f));
+        keyLight.setColor(new ColorRGBA(1.28f, 1.21f, 1.12f, 1.0f));
         rootNode.addLight(keyLight);
 
         // 4. Soft cool-daylight sky fill light from clerestory windows so musculature & dark walls hold crisp depth
         DirectionalLight fillLight = new DirectionalLight();
         fillLight.setDirection(new Vector3f(0.48f, -0.50f, 0.40f).normalizeLocal());
-        fillLight.setColor(new ColorRGBA(0.42f, 0.48f, 0.58f, 1.0f));
+        fillLight.setColor(new ColorRGBA(0.46f, 0.52f, 0.62f, 1.0f));
         rootNode.addLight(fillLight);
 
-        // 5. Physically balanced commercial overhead zone PointLights (warm hospitality vs crisp training zones)
-        // Free Weight & Lifting Area (NW) - neutral-warm 4400K
-        addZonePointLight(rootNode, -12.0f, 4.15f, -6.5f, new ColorRGBA(0.92f, 0.86f, 0.78f, 1f), 16.5f);
-        // Premium Reception Area (North-Center) - inviting warm architectural 3400K
-        addZonePointLight(rootNode, 0.2f, 4.05f, -9.2f, new ColorRGBA(1.06f, 0.86f, 0.64f, 1f), 13.5f);
-        // Strength Machines & Cable Area (NE) - clean crisp 4800K
-        addZonePointLight(rootNode, 10.2f, 4.15f, -6.2f, new ColorRGBA(0.86f, 0.92f, 1.00f, 1f), 17.5f);
-        // Cardio & Functional Area (SW) - fresh daylight-balanced 5000K
-        addZonePointLight(rootNode, -12.2f, 4.15f, 4.2f, new ColorRGBA(0.82f, 0.92f, 1.02f, 1f), 16.5f);
-        // Recovery Lounge & Cafe Bistro (Center-South) - warm inviting 3500K
-        addZonePointLight(rootNode, -1.6f, 3.85f, 3.4f, new ColorRGBA(1.04f, 0.86f, 0.66f, 1f), 13.5f);
-        // Dedicated Locker Room & Vanity (South-Center) - clean bright vanity 4100K
-        addZonePointLight(rootNode, 0.3f, 3.85f, 9.2f, new ColorRGBA(0.94f, 0.92f, 0.88f, 1f), 12.0f);
-        // Boxing & Combat Arena (SE) - focused warm overhead arena spotlighting
-        addZonePointLight(rootNode, 11.0f, 4.15f, 5.4f, new ColorRGBA(1.06f, 0.84f, 0.70f, 1f), 16.0f);
-        // Outdoor Street Workout Courtyard (North exterior) - crisp natural afternoon daylight bounce
-        addZonePointLight(rootNode, -3.5f, 7.5f, -18.2f, new ColorRGBA(1.22f, 1.18f, 1.08f, 1f), 26.0f);
+        // 5. Phase 8 Consolidated Commercial Zone PointLights (5 strategic lights instead of 8 overlapping:
+        //    cuts per-pixel forward PBR light cost ~28% while brightening faces, muscles & locker room mirrors!)
+        // NW Free Weights & Reception Hospitality
+        addZonePointLight(rootNode, -7.8f, 4.20f, -7.8f, new ColorRGBA(1.02f, 0.93f, 0.80f, 1f), 22.0f);
+        // NE/SE Strength Machines & Combat Arena
+        addZonePointLight(rootNode, 10.6f, 4.20f, -1.2f, new ColorRGBA(0.96f, 0.95f, 0.98f, 1f), 23.0f);
+        // SW Cardio & Recovery Cafe Lounge
+        addZonePointLight(rootNode, -6.4f, 4.05f, 4.2f, new ColorRGBA(1.00f, 0.92f, 0.82f, 1f), 21.0f);
+        // Dedicated Locker Room Vanity & Full-Length Bodybuilding Posing Mirror (flattering 4100K portrait lighting)
+        addZonePointLight(rootNode, 2.2f, 3.60f, 9.6f, new ColorRGBA(1.06f, 1.00f, 0.92f, 1f), 14.0f);
+        // Outdoor Street Workout Courtyard (North exterior afternoon sun bounce)
+        addZonePointLight(rootNode, -3.5f, 7.60f, -18.2f, new ColorRGBA(1.24f, 1.19f, 1.08f, 1f), 27.0f);
     }
 
     private void addZonePointLight(Node rootNode, float x, float y, float z, ColorRGBA color, float radius) {
@@ -207,7 +224,7 @@ public class GymVisualPipeline {
         this.qualityLevel = level;
         switch (level) {
             case LOW -> {
-                shadowFilter.setEnabled(false);
+                setShadowsEnabled(false);
                 ssaoFilter.setEnabled(false);
                 bloomFilter.setEnabled(false);
                 fxaaFilter.setEnabled(false);
@@ -215,29 +232,30 @@ public class GymVisualPipeline {
                 colorGradingFilter.setSharpenStrength(0.0f);
             }
             case MEDIUM -> {
-                shadowFilter.setEnabled(true);
-                shadowFilter.setEdgeFilteringMode(EdgeFilteringMode.Bilinear);
-                shadowFilter.setShadowZExtend(28.0f);
+                setShadowsEnabled(true);
+                shadowRenderer.setEdgeFilteringMode(EdgeFilteringMode.Bilinear);
+                shadowRenderer.setShadowZExtend(26.0f);
                 ssaoFilter.setEnabled(false);
                 bloomFilter.setEnabled(false);
                 fxaaFilter.setEnabled(true);
                 fogFilter.setEnabled(false);
-                colorGradingFilter.setSharpenStrength(0.10f);
+                colorGradingFilter.setSharpenStrength(0.12f);
             }
             case HIGH -> {
-                shadowFilter.setEnabled(true);
-                shadowFilter.setEdgeFilteringMode(EdgeFilteringMode.PCF4);
-                shadowFilter.setShadowZExtend(38.0f);
-                ssaoFilter.setEnabled(true);
+                // High preset: object-aware 2048x2 PCF4 shadows + baked PBR AO + selective Bloom + ACES/CAS + FXAA
+                setShadowsEnabled(true);
+                shadowRenderer.setEdgeFilteringMode(EdgeFilteringMode.PCF4);
+                shadowRenderer.setShadowZExtend(32.0f);
+                ssaoFilter.setEnabled(false);
                 bloomFilter.setEnabled(true);
                 fxaaFilter.setEnabled(true);
                 fogFilter.setEnabled(false);
-                colorGradingFilter.setSharpenStrength(0.16f);
+                colorGradingFilter.setSharpenStrength(0.18f);
             }
             case ULTRA -> {
-                shadowFilter.setEnabled(true);
-                shadowFilter.setEdgeFilteringMode(EdgeFilteringMode.PCF8);
-                shadowFilter.setShadowZExtend(44.0f);
+                setShadowsEnabled(true);
+                shadowRenderer.setEdgeFilteringMode(EdgeFilteringMode.PCF8);
+                shadowRenderer.setShadowZExtend(40.0f);
                 ssaoFilter.setEnabled(true);
                 bloomFilter.setEnabled(true);
                 fxaaFilter.setEnabled(true);
@@ -258,7 +276,12 @@ public class GymVisualPipeline {
                 Material mat = geo.getMaterial();
                 for (var param : mat.getParams()) {
                     if (param instanceof MatParamTexture texParam && texParam.getTextureValue() != null) {
-                        texParam.getTextureValue().setAnisotropicFilter(aniso);
+                        var tex = texParam.getTextureValue();
+                        String texName = tex.getName();
+                        // Keep posters & gym signage locked at 16x anisotropy so typography stays crisp at every angle & preset!
+                        boolean isSignageOrPoster = texName != null
+                                && (texName.startsWith("Signage_") || texName.startsWith("Poster_"));
+                        tex.setAnisotropicFilter(isSignageOrPoster ? Math.max(16, aniso) : aniso);
                     }
                 }
             }

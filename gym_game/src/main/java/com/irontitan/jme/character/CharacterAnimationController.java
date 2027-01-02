@@ -126,12 +126,26 @@ public class CharacterAnimationController {
     private final Map<BoneSlot, Quaternion> restLocalRots = new EnumMap<>(BoneSlot.class);
     private final Map<BoneSlot, Quaternion> restModelRots = new EnumMap<>(BoneSlot.class);
     private final Map<BoneSlot, Quaternion> invRestModelRots = new EnumMap<>(BoneSlot.class);
+    private final Map<BoneSlot, Vector3f> restModelPos = new EnumMap<>(BoneSlot.class);
     private final Map<BoneSlot, Quaternion> currentCharRots = new EnumMap<>(BoneSlot.class);
     private final Map<BoneSlot, Quaternion> targetCharRots = new EnumMap<>(BoneSlot.class);
+
+    private float upperArmLenL = 0.251f;
+    private float lowerArmLenL = 0.244f;
+    private float palmLenL = 0.115f;
+    private float upperArmLenR = 0.251f;
+    private float lowerArmLenR = 0.244f;
+    private float palmLenR = 0.115f;
 
     private Vector3f pelvisRestLocalPos = Vector3f.ZERO;
     private float currentPelvisDrop = 0f;
     private float targetPelvisDrop = 0f;
+
+    private boolean holdDrinkRightHand = false;
+    private boolean holdDiaryLeftHand = false;
+    private boolean standingDrinkActive = false;
+    private float standingDrinkTimer = 0f;
+    private float standingDrinkDuration = 2.4f;
 
     private AnimState currentState = AnimState.IDLE;
     private float phase = 0f;
@@ -140,6 +154,17 @@ public class CharacterAnimationController {
     private boolean actionLocked = false;
     private boolean manualPoseMode = false;
     private float manualBlendRate = 11.0f;
+
+    // Phase 8 Continuous Biomechanical Locomotion Blend Tree (PlayerController ground-coupled kinematics)
+    private boolean continuousLocoActive = false;
+    private float locoActualSpeed = 0f;
+    private float locoWalkSpeed = 3.8f;
+    private float locoRunSpeed = 6.08f;
+    private float locoStridePhase = 0f;
+    private float locoTurnRate = 0f;
+    private float locoAccelTilt = 0f;
+    private boolean locoDashing = false;
+    private float idleClock = 0f;
     private float headLookYawTarget = 0f;
     private float headLookPitchTarget = 0f;
     private float headLookYawCurrent = 0f;
@@ -167,6 +192,7 @@ public class CharacterAnimationController {
                 Quaternion modelRot = j.getModelTransform().getRotation().clone();
                 restModelRots.put(slot, modelRot);
                 invRestModelRots.put(slot, modelRot.inverse());
+                restModelPos.put(slot, j.getModelTransform().getTranslation().clone());
                 currentCharRots.put(slot, new Quaternion());
                 targetCharRots.put(slot, new Quaternion());
                 if (slot == BoneSlot.PELVIS) {
@@ -174,6 +200,49 @@ public class CharacterAnimationController {
                 }
             }
         }
+        upperArmLenL = safeDist(BoneSlot.UPPERARM_L, BoneSlot.LOWERARM_L, 0.251f);
+        lowerArmLenL = safeDist(BoneSlot.LOWERARM_L, BoneSlot.HAND_L, 0.244f);
+        palmLenL = safeDist(BoneSlot.HAND_L, BoneSlot.MIDDLE_01_L, 0.115f);
+        upperArmLenR = safeDist(BoneSlot.UPPERARM_R, BoneSlot.LOWERARM_R, 0.251f);
+        lowerArmLenR = safeDist(BoneSlot.LOWERARM_R, BoneSlot.HAND_R, 0.244f);
+        palmLenR = safeDist(BoneSlot.HAND_R, BoneSlot.MIDDLE_01_R, 0.115f);
+    }
+
+    private float safeDist(BoneSlot a, BoneSlot b, float fallback) {
+        Vector3f pa = restModelPos.get(a);
+        Vector3f pb = restModelPos.get(b);
+        if (pa == null || pb == null) {
+            return fallback;
+        }
+        float d = pa.distance(pb);
+        return d > 1e-3f ? d : fallback;
+    }
+
+    public float getPalmLength(boolean left) {
+        return left ? palmLenL : palmLenR;
+    }
+
+    public void setRightHandHoldDrink(boolean holding) {
+        this.holdDrinkRightHand = holding;
+    }
+
+    public void setLeftHandHoldDiary(boolean holding) {
+        this.holdDiaryLeftHand = holding;
+    }
+
+    public void startStandingDrinkSequence(float durationSeconds) {
+        this.standingDrinkActive = true;
+        this.standingDrinkTimer = 0f;
+        this.standingDrinkDuration = Math.max(1.2f, durationSeconds);
+    }
+
+    public boolean isStandingDrinkActive() {
+        return standingDrinkActive;
+    }
+
+    public void stopStandingDrinkSequence() {
+        this.standingDrinkActive = false;
+        this.standingDrinkTimer = 0f;
     }
 
     public void triggerTimedAction(AnimState state, float durationSeconds) {
@@ -215,6 +284,31 @@ public class CharacterAnimationController {
         } else {
             this.manualBlendRate = 11.0f;
         }
+    }
+
+    /**
+     * Drives the continuous Idle <-> Walk <-> Athletic Run biomechanical blend tree from real
+     * floor-displacement velocity and turn angular rate (eliminates foot sliding & state snaps).
+     */
+    public void setContinuousLocomotion(float actualSpeed,
+                                        float walkSpeed,
+                                        float runSpeed,
+                                        float stridePhase,
+                                        float turnRateRadPerSec,
+                                        float accelTilt,
+                                        boolean dashing) {
+        this.continuousLocoActive = true;
+        this.locoActualSpeed = Math.max(0f, actualSpeed);
+        this.locoWalkSpeed = Math.max(0.5f, walkSpeed);
+        this.locoRunSpeed = Math.max(walkSpeed + 0.5f, runSpeed);
+        this.locoStridePhase = stridePhase;
+        this.locoTurnRate = turnRateRadPerSec;
+        this.locoAccelTilt = accelTilt;
+        this.locoDashing = dashing;
+    }
+
+    public void clearContinuousLocomotion() {
+        this.continuousLocoActive = false;
     }
 
     /**
@@ -274,11 +368,20 @@ public class CharacterAnimationController {
      * Curls all fingers and thumb of the specified hand (0 = relaxed open, 1 = tight fist/barbell grip).
      */
     public void setFingerCurl(boolean left, float curl) {
-        float c = FastMath.clamp(curl, 0f, 1f);
+        setGripPose(left, curl, curl);
+    }
+
+    /**
+     * Independently controls finger curl and opposing thumb wrap so hands conform cleanly to
+     * bars (tight ~0.92), shaker bottles (wide cylinder ~0.64), or diaries (gentle palm support ~0.46).
+     */
+    public void setGripPose(boolean left, float fingerCurl, float thumbCurl) {
+        float c = FastMath.clamp(fingerCurl, 0f, 1f);
+        float tc = FastMath.clamp(thumbCurl, 0f, 1f);
         float dir = left ? -1f : 1f;
-        float k1 = dir * 1.15f * c;
-        float k2 = dir * 1.25f * c;
-        float k3 = dir * 0.95f * c;
+        float k1 = dir * 1.12f * c;
+        float k2 = dir * 1.24f * c;
+        float k3 = dir * 0.92f * c;
 
         if (left) {
             setCharEuler(BoneSlot.INDEX_01_L, 0f, 0f, k1);
@@ -293,8 +396,8 @@ public class CharacterAnimationController {
             setCharEuler(BoneSlot.PINKY_01_L, 0f, 0f, k1);
             setCharEuler(BoneSlot.PINKY_02_L, 0f, 0f, k2);
             setCharEuler(BoneSlot.PINKY_03_L, 0f, 0f, k3);
-            setCharEuler(BoneSlot.THUMB_01_L, 0.55f * c, 0.45f * c, -0.45f * c);
-            setCharEuler(BoneSlot.THUMB_02_L, 0.65f * c, 0f, 0f);
+            setCharEuler(BoneSlot.THUMB_01_L, -0.35f * tc, 0.75f * tc, 0.20f * tc);
+            setCharEuler(BoneSlot.THUMB_02_L, 0f, 0.75f * tc, 0f);
         } else {
             setCharEuler(BoneSlot.INDEX_01_R, 0f, 0f, k1);
             setCharEuler(BoneSlot.INDEX_02_R, 0f, 0f, k2);
@@ -308,9 +411,346 @@ public class CharacterAnimationController {
             setCharEuler(BoneSlot.PINKY_01_R, 0f, 0f, k1);
             setCharEuler(BoneSlot.PINKY_02_R, 0f, 0f, k2);
             setCharEuler(BoneSlot.PINKY_03_R, 0f, 0f, k3);
-            setCharEuler(BoneSlot.THUMB_01_R, 0.55f * c, -0.45f * c, 0.45f * c);
-            setCharEuler(BoneSlot.THUMB_02_R, 0.65f * c, 0f, 0f);
+            setCharEuler(BoneSlot.THUMB_01_R, -0.35f * tc, -0.75f * tc, -0.20f * tc);
+            setCharEuler(BoneSlot.THUMB_02_R, 0f, -0.75f * tc, 0f);
         }
+    }
+
+    /**
+     * Flat palm & proximal finger support underneath a diary/notebook with fingertips gently
+     * hooking up around the outer edge and thumb resting lightly along the margin (zero paper piercing!).
+     */
+    public void setDiaryGripPose(boolean left) {
+        float dir = left ? -1f : 1f;
+        float k1 = dir * 0.04f; // Proximal phalanges stay flat under the back cover
+        float k2 = dir * 0.36f; // Middle joints curve gently at outer edge
+        float k3 = dir * 0.58f; // Fingertips hook cleanly around outer diary edge
+        if (left) {
+            setCharEuler(BoneSlot.INDEX_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.INDEX_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.INDEX_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.MIDDLE_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.MIDDLE_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.MIDDLE_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.RING_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.RING_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.RING_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.PINKY_01_L, 0f, 0f, k1);
+            setCharEuler(BoneSlot.PINKY_02_L, 0f, 0f, k2);
+            setCharEuler(BoneSlot.PINKY_03_L, 0f, 0f, k3);
+            setCharEuler(BoneSlot.THUMB_01_L, -0.18f, 0.34f, 0.08f);
+            setCharEuler(BoneSlot.THUMB_02_L, 0f, 0.24f, 0f);
+        } else {
+            setCharEuler(BoneSlot.INDEX_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.INDEX_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.INDEX_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.MIDDLE_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.MIDDLE_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.MIDDLE_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.RING_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.RING_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.RING_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.PINKY_01_R, 0f, 0f, k1);
+            setCharEuler(BoneSlot.PINKY_02_R, 0f, 0f, k2);
+            setCharEuler(BoneSlot.PINKY_03_R, 0f, 0f, k3);
+            setCharEuler(BoneSlot.THUMB_01_R, -0.18f, -0.34f, -0.08f);
+            setCharEuler(BoneSlot.THUMB_02_R, 0f, -0.24f, 0f);
+        }
+    }
+
+    /**
+     * Evaluates the ACTUAL currently slerped character-space position of any upper-body/arm joint
+     * (including lowerarm_l/r and hand_l/r) for zero-lag cloth/prop anchoring on the rendered frame.
+     */
+    public void evaluateUpperBodyCurrent(BoneSlot targetSlot, Vector3f posOut) {
+        Vector3f pelvisRest = restModelPos.get(BoneSlot.PELVIS);
+        if (pelvisRest == null) {
+            posOut.set(Vector3f.ZERO);
+            return;
+        }
+        Vector3f curPos = pelvisRest.clone();
+        curPos.y -= currentPelvisDrop;
+        Quaternion curDelta = currentCharRots.get(BoneSlot.PELVIS).clone();
+
+        BoneSlot[] chain = switch (targetSlot) {
+            case HEAD -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.HEAD};
+            case UPPERARM_L -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_L, BoneSlot.UPPERARM_L};
+            case LOWERARM_L -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_L, BoneSlot.UPPERARM_L, BoneSlot.LOWERARM_L};
+            case HAND_L -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_L, BoneSlot.UPPERARM_L, BoneSlot.LOWERARM_L, BoneSlot.HAND_L};
+            case UPPERARM_R -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_R, BoneSlot.UPPERARM_R};
+            case LOWERARM_R -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_R, BoneSlot.UPPERARM_R, BoneSlot.LOWERARM_R};
+            case HAND_R -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_R, BoneSlot.UPPERARM_R, BoneSlot.LOWERARM_R, BoneSlot.HAND_R};
+            default -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03};
+        };
+
+        BoneSlot prev = BoneSlot.PELVIS;
+        for (BoneSlot next : chain) {
+            Vector3f prevRest = restModelPos.get(prev);
+            Vector3f nextRest = restModelPos.get(next);
+            if (prevRest != null && nextRest != null) {
+                Vector3f off = nextRest.subtract(prevRest);
+                curPos.addLocal(curDelta.mult(off));
+            }
+            Quaternion qNext = currentCharRots.get(next);
+            if (qNext != null) {
+                curDelta.multLocal(qNext);
+            }
+            prev = next;
+        }
+        posOut.set(curPos);
+    }
+
+    /**
+     * Evaluates the posed character-space position and accumulated rotation of an upper-body joint
+     * from the current targetCharRots & targetPelvisDrop (zero-drift FK for exact IK anchoring).
+     */
+    public void evaluateUpperBodyTarget(BoneSlot targetSlot, Vector3f posOut, Quaternion deltaOut) {
+        Vector3f pelvisRest = restModelPos.get(BoneSlot.PELVIS);
+        if (pelvisRest == null) {
+            posOut.set(Vector3f.ZERO);
+            deltaOut.loadIdentity();
+            return;
+        }
+        Vector3f curPos = pelvisRest.clone();
+        curPos.y -= targetPelvisDrop;
+        Quaternion curDelta = targetCharRots.get(BoneSlot.PELVIS).clone();
+
+        BoneSlot[] chain = switch (targetSlot) {
+            case HEAD -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.HEAD};
+            case UPPERARM_L -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_L, BoneSlot.UPPERARM_L};
+            case UPPERARM_R -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_R, BoneSlot.UPPERARM_R};
+            case CLAVICLE_L -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_L};
+            case CLAVICLE_R -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03, BoneSlot.CLAVICLE_R};
+            default -> new BoneSlot[]{BoneSlot.SPINE_01, BoneSlot.SPINE_02, BoneSlot.SPINE_03};
+        };
+
+        BoneSlot prev = BoneSlot.PELVIS;
+        for (BoneSlot next : chain) {
+            Vector3f prevRest = restModelPos.get(prev);
+            Vector3f nextRest = restModelPos.get(next);
+            if (prevRest != null && nextRest != null) {
+                Vector3f off = nextRest.subtract(prevRest);
+                curPos.addLocal(curDelta.mult(off));
+            }
+            if (next == targetSlot) {
+                // Return parent's accumulated delta for shoulder/upperarm IK solving (or include HEAD delta for HEAD)
+                if (targetSlot == BoneSlot.HEAD) {
+                    Quaternion qNext = targetCharRots.get(next);
+                    if (qNext != null) {
+                        curDelta.multLocal(qNext);
+                    }
+                }
+                break;
+            }
+            Quaternion qNext = targetCharRots.get(next);
+            if (qNext != null) {
+                curDelta.multLocal(qNext);
+            }
+            prev = next;
+        }
+        posOut.set(curPos);
+        deltaOut.set(curDelta);
+    }
+
+    /**
+     * Closed-form analytical 2-bone Arm IK in character space with forearm pronation/supination twist split.
+     * Places the palm grip center directly onto targetPalmChar (offset by gripRadius along palmNormalChar),
+     * aligns fingers along fingerDirChar and palm face along palmNormalChar, constrains the elbow toward
+     * elbowPoleChar, and distributes axial pronation 60/40 across forearm & wrist to eliminate wrist pinching.
+     */
+    public void solveArmIK(boolean isLeft,
+                           Vector3f targetPalmChar,
+                           Vector3f elbowPoleChar,
+                           Vector3f fingerDirChar,
+                           Vector3f palmNormalChar,
+                           float gripRadius,
+                           float blend) {
+        float b = FastMath.clamp(blend, 0f, 1f);
+        if (b <= 1e-4f || joints.isEmpty()) {
+            return;
+        }
+
+        BoneSlot upperSlot = isLeft ? BoneSlot.UPPERARM_L : BoneSlot.UPPERARM_R;
+        BoneSlot lowerSlot = isLeft ? BoneSlot.LOWERARM_L : BoneSlot.LOWERARM_R;
+        BoneSlot handSlot = isLeft ? BoneSlot.HAND_L : BoneSlot.HAND_R;
+        float L1 = isLeft ? upperArmLenL : upperArmLenR;
+        float L2 = isLeft ? lowerArmLenL : lowerArmLenR;
+        float palmLen = isLeft ? palmLenL : palmLenR;
+
+        // 1. Exact posed shoulder position & parent clavicle delta
+        Vector3f shoulderPos = new Vector3f();
+        Quaternion clavDelta = new Quaternion();
+        evaluateUpperBodyTarget(upperSlot, shoulderPos, clavDelta);
+
+        // 2. Orthonormal hand frame (fHat = along fingers, pHat = out of palm face)
+        Vector3f fHat = fingerDirChar.normalize();
+        Vector3f pHat = palmNormalChar.subtract(fHat.mult(palmNormalChar.dot(fHat)));
+        if (pHat.lengthSquared() < 1e-5f) {
+            pHat.set(0f, -1f, 0f);
+        } else {
+            pHat.normalizeLocal();
+        }
+
+        // Compute wrist target so palm skin kisses the gripped cylinder tangentially inside curled fingers
+        float palmThick = 0.021f * (palmLen / 0.115f);
+        Vector3f wristTarget = targetPalmChar
+                .subtract(fHat.mult(0.70f * palmLen))
+                .subtractLocal(pHat.mult(palmThick + Math.max(0f, gripRadius)));
+
+        // 3. Law of Cosines 2-bone solve
+        Vector3f toWrist = wristTarget.subtract(shoulderPos);
+        float rawDist = toWrist.length();
+        float minDist = Math.abs(L1 - L2) + 0.035f;
+        float maxDist = (L1 + L2) * 0.992f;
+        float dist = FastMath.clamp(rawDist, minDist, maxDist);
+        Vector3f dHat = rawDist > 1e-5f ? toWrist.divide(rawDist) : new Vector3f(0f, -1f, 0f);
+
+        float cosAlpha = FastMath.clamp((L1 * L1 + dist * dist - L2 * L2) / (2f * L1 * dist), -1f, 1f);
+        float sinAlpha = FastMath.sqrt(Math.max(0f, 1f - cosAlpha * cosAlpha));
+        float cosBeta = FastMath.clamp((L1 * L1 + L2 * L2 - dist * dist) / (2f * L1 * L2), -1f, 1f);
+        float elbowFlex = FastMath.clamp(FastMath.PI - FastMath.acos(cosBeta), 0.08f, 2.20f);
+
+        // 4. Bend plane defined by elbowPoleChar
+        Vector3f pole = elbowPoleChar.subtract(dHat.mult(elbowPoleChar.dot(dHat)));
+        if (pole.lengthSquared() < 1e-5f) {
+            pole.set(isLeft ? 1f : -1f, -0.5f, -0.5f);
+            pole.subtractLocal(dHat.mult(pole.dot(dHat)));
+        }
+        pole.normalizeLocal();
+
+        Vector3f u1 = dHat.mult(cosAlpha).addLocal(pole.mult(sinAlpha)).normalizeLocal();
+        Vector3f elbowPos = shoulderPos.add(u1.mult(L1));
+        Vector3f wristClamped = shoulderPos.add(dHat.mult(dist));
+        Vector3f u2 = wristClamped.subtract(elbowPos).normalizeLocal();
+        Vector3f v1 = u2.subtract(u1.mult(u2.dot(u1)));
+        if (v1.lengthSquared() < 1e-5f) {
+            v1.set(pole).negateLocal();
+        } else {
+            v1.normalizeLocal();
+        }
+
+        // 5. Desired character-space upper arm orientation
+        Vector3f colX = isLeft ? u1 : u1.negate();
+        Vector3f colZ = v1;
+        Vector3f colY = colZ.cross(colX).normalizeLocal();
+        colZ = colX.cross(colY).normalizeLocal();
+        Quaternion qUpperDesired = new Quaternion().fromAxes(colX, colY, colZ);
+
+        // 6. Desired character-space hand orientation (palm normal = -Y in T-pose, thumb = +Z)
+        Vector3f hColX = isLeft ? fHat : fHat.negate();
+        Vector3f hColY = pHat.negate();
+        Vector3f hColZ = hColX.cross(hColY).normalizeLocal();
+        hColY = hColZ.cross(hColX).normalizeLocal();
+        Quaternion qHandDesired = new Quaternion().fromAxes(hColX, hColY, hColZ);
+
+        // 7. Forearm hinge + Swing-Twist axial pronation split (60% forearm, 40% wrist)
+        Quaternion qLowerHinge = new Quaternion().fromAngleAxis(isLeft ? -elbowFlex : elbowFlex, Vector3f.UNIT_Y);
+        Quaternion deltaLowerHinge = qUpperDesired.mult(qLowerHinge);
+        Quaternion qRel = deltaLowerHinge.inverse().multLocal(qHandDesired);
+
+        // Twist around X (forearm bone axis)
+        float twistAngle = 2f * FastMath.atan2(qRel.getX(), qRel.getW());
+        while (twistAngle > FastMath.PI) twistAngle -= FastMath.TWO_PI;
+        while (twistAngle < -FastMath.PI) twistAngle += FastMath.TWO_PI;
+        float forearmTwist = FastMath.clamp(twistAngle * 0.60f, -1.35f, 1.35f);
+
+        Quaternion qForearmTwist = new Quaternion().fromAngleAxis(forearmTwist, Vector3f.UNIT_X);
+        Quaternion qLowerFinal = qLowerHinge.mult(qForearmTwist);
+        Quaternion deltaLowerFinal = qUpperDesired.mult(qLowerFinal);
+        Quaternion qHandFinal = deltaLowerFinal.inverse().multLocal(qHandDesired);
+        Quaternion qUpperFinal = clavDelta.inverse().multLocal(qUpperDesired);
+
+        // 8. Write / blend into targetCharRots
+        Quaternion tUpper = targetCharRots.get(upperSlot);
+        Quaternion tLower = targetCharRots.get(lowerSlot);
+        Quaternion tHand = targetCharRots.get(handSlot);
+        if (b >= 0.999f) {
+            if (tUpper != null) tUpper.set(qUpperFinal);
+            if (tLower != null) tLower.set(qLowerFinal);
+            if (tHand != null) tHand.set(qHandFinal);
+        } else {
+            if (tUpper != null) tUpper.slerp(qUpperFinal, b);
+            if (tLower != null) tLower.slerp(qLowerFinal, b);
+            if (tHand != null) tHand.slerp(qHandFinal, b);
+        }
+    }
+
+    /**
+     * Drives a natural 4-stage right-hand shaker/drink IK sequence (Hold -> Raise -> Sip at Lips -> Lower)
+     * in character space, targeting the posed Head/mouth position so the spout aligns with the lips
+     * without intersecting the face, and wrapping fingers cleanly around the 38mm bottle cylinder.
+     */
+    public void applyDrinkingArmIK(float raise01, float tilt01, boolean seated, float blend) {
+        float r = FastMath.clamp(raise01, 0f, 1f);
+        float t = FastMath.clamp(tilt01, 0f, 1f);
+
+        // Evaluate posed head & lips position in character space
+        Vector3f headPos = new Vector3f();
+        Quaternion headDelta = new Quaternion();
+        evaluateUpperBodyTarget(BoneSlot.HEAD, headPos, headDelta);
+        // Lips sit ~2.0cm above Head joint origin and ~11.8cm forward along head +Z
+        Vector3f lipsOffset = headDelta.mult(new Vector3f(0f, 0.022f, 0.120f));
+        Vector3f lipsPos = headPos.add(lipsOffset);
+
+        // Upright bottle holding position (seated at table height vs standing athletic carry height)
+        Vector3f holdPalmPos = seated
+                ? new Vector3f(-0.23f, 0.85f, 0.31f)
+                : new Vector3f(-0.24f, 1.07f, 0.25f);
+
+        // Smooth tilt of bottle axis (+Y upright -> angled toward lips during sip)
+        float tiltAngle = 0.06f + r * 0.14f + t * 0.72f; // ~0.92 rad (~53 deg) max drink tilt
+        Vector3f bottleUp = new Vector3f(
+                0.14f * r + 0.08f * t,
+                FastMath.cos(tiltAngle),
+                -FastMath.sin(tiltAngle)
+        ).normalizeLocal();
+
+        // Spout sits 0.130m above grip center along bottleUp; place spout 1.8cm cleanly at the lips
+        float spoutHeight = 0.130f;
+        Vector3f spoutDrinkPos = new Vector3f(
+                lipsPos.x - 0.012f,
+                lipsPos.y + 0.004f,
+                lipsPos.z + 0.022f
+        );
+        Vector3f drinkPalmPos = spoutDrinkPos.subtract(bottleUp.mult(spoutHeight));
+
+        // Ergonomic curved raise trajectory (sweeps slightly forward & out so arm never clips chest!)
+        float arc = FastMath.sin(r * FastMath.PI);
+        Vector3f palmPos = new Vector3f().interpolateLocal(holdPalmPos, drinkPalmPos, r);
+        palmPos.x -= arc * 0.045f;
+        palmPos.z += arc * 0.055f;
+
+        // Right-hand cylinder frame: thumbDir = fHat x pHat = bottleUp
+        Vector3f pRef = new Vector3f(0.92f, -0.10f * t, -0.38f + 0.10f * r).normalizeLocal();
+        Vector3f pHat = pRef.subtract(bottleUp.mult(pRef.dot(bottleUp))).normalizeLocal();
+        Vector3f fHat = pHat.cross(bottleUp).normalizeLocal();
+
+        // Natural outward-downward elbow pole during hold & sip
+        Vector3f elbowPole = new Vector3f(-0.78f, -0.58f + 0.18f * r, 0.24f - 0.08f * r);
+
+        // Zero extra barRadius offset because CafePropFactory/attachDrinkToRightHand already seats the bottle surface at palm
+        solveArmIK(false, palmPos, elbowPole, fHat, pHat, 0.012f, blend);
+        setGripPose(false, 0.64f, 0.56f);
+    }
+
+    /**
+     * Positions the left arm naturally to cradle a coach's training diary/clipboard at comfortable
+     * reading height with palm supinated upward, pages tilted naturally toward her eyes, and
+     * fingers supporting flat underneath & curving cleanly around the outer edge.
+     */
+    public void applyCoachDiaryLeftArmPose(boolean walking, float walkSin) {
+        float bob = walking ? walkSin * 0.016f : 0f;
+        float sw = walking ? walkSin * 0.022f : 0f;
+        Vector3f headRest = restModelPos.get(BoneSlot.HEAD);
+        float scaleRef = headRest != null ? (headRest.y / 1.60f) : 1.0f;
+        Vector3f palmPos = new Vector3f(0.17f * scaleRef, (1.14f + bob) * scaleRef, (0.31f + sw) * scaleRef);
+        // Fingers run horizontally across the diary width (-X inward/forward), palm faces UP & tilted ~35 deg toward eyes!
+        Vector3f fHat = new Vector3f(-0.82f, 0.08f, 0.56f).normalizeLocal();
+        Vector3f pHat = new Vector3f(-0.22f, 0.80f, -0.56f).normalizeLocal();
+        Vector3f elbowPole = new Vector3f(0.58f, -0.76f, -0.26f);
+
+        solveArmIK(true, palmPos, elbowPole, fHat, pHat, 0.0f, 1.0f);
+        setDiaryGripPose(true);
     }
 
     public void update(float tpf) {
@@ -349,10 +789,57 @@ public class CharacterAnimationController {
             case WIPING_BENCH -> 5.5f;
         };
         phase += tpf * speed;
+        idleClock += tpf;
 
         if (!manualPoseMode) {
             resetTargets();
-            computeTargetPose();
+            if (continuousLocoActive && !actionLocked && isLocomotionState(currentState)) {
+                applyContinuousPlayerLocomotion();
+            } else {
+                computeTargetPose();
+            }
+
+            // Layer natural handheld prop holds cleanly onto non-manual animations (zero competing controllers!)
+            if (standingDrinkActive) {
+                standingDrinkTimer += tpf;
+                float p = FastMath.clamp(standingDrinkTimer / standingDrinkDuration, 0f, 1f);
+                float raise01;
+                float tilt01;
+                if (p < 0.30f) {
+                    float u = p / 0.30f;
+                    raise01 = u * u * (3f - 2f * u);
+                    tilt01 = raise01 * 0.25f;
+                } else if (p < 0.68f) {
+                    raise01 = 1f;
+                    float u = FastMath.clamp((p - 0.30f) / 0.14f, 0f, 1f);
+                    tilt01 = 0.25f + 0.75f * (u * u * (3f - 2f * u));
+                } else {
+                    float u = (p - 0.68f) / 0.32f;
+                    float down = 1f - (u * u * (3f - 2f * u));
+                    raise01 = down;
+                    tilt01 = down * down;
+                }
+                setCharEuler(BoneSlot.SPINE_02, -0.045f * tilt01, 0f, 0f);
+                setCharEuler(BoneSlot.HEAD, -0.22f * tilt01, 0f, 0f);
+                applyDrinkingArmIK(raise01, tilt01, false, 1f);
+                if (p >= 1f) {
+                    standingDrinkActive = false;
+                }
+            } else if (holdDrinkRightHand && (currentState == AnimState.IDLE || currentState == AnimState.WALKING
+                    || currentState == AnimState.RUNNING || currentState == AnimState.SPRINTING
+                    || currentState == AnimState.TURNING || currentState == AnimState.STOP)) {
+                applyDrinkingArmIK(0f, 0f, false, 1f);
+            }
+
+            if (holdDiaryLeftHand && (currentState == AnimState.IDLE || currentState == AnimState.IDLE_READY
+                    || currentState == AnimState.IDLE_ARMS_CROSSED
+                    || currentState == AnimState.WALKING || currentState == AnimState.RUNNING
+                    || currentState == AnimState.TURNING || currentState == AnimState.STOP
+                    || currentState == AnimState.COACHING || currentState == AnimState.WAVING
+                    || currentState == AnimState.TALKING || currentState == AnimState.TALKING_EXCITED)) {
+                boolean isWalk = (currentState == AnimState.WALKING || currentState == AnimState.RUNNING);
+                applyCoachDiaryLeftArmPose(isWalk, FastMath.sin(phase));
+            }
         }
 
         // Smoothly layer subtle head glance onto non-manual animations
@@ -664,16 +1151,14 @@ public class CharacterAnimationController {
             }
             case COACHING -> {
                 float p1 = FastMath.sin(phase * 0.75f);
-                setCharEuler(BoneSlot.SPINE_02, 0.04f, p1 * 0.06f, 0f);
-                setCharEuler(BoneSlot.HEAD, 0.04f + s * 0.05f, p1 * 0.09f, 0f);
-                // Left arm holding coaching tablet/clipboard at waist-chest; right arm gesturing / pointing form cues
-                setArmPose(BoneSlot.UPPERARM_L, true, -0.36f, -0.22f, -ARM_DOWN_Z + 0.18f);
-                setElbowFlex(BoneSlot.LOWERARM_L, 1.42f);
-                setFingerCurl(true, 0.65f);
+                setCharEuler(BoneSlot.SPINE_02, 0.03f, p1 * 0.05f, 0f);
+                setCharEuler(BoneSlot.HEAD, 0.06f + s * 0.04f, p1 * 0.06f, 0f);
+                // Left arm cradles training diary cleanly at reading height; right arm gestures coaching cues
+                applyCoachDiaryLeftArmPose(false, 0f);
                 float point = (p1 + 1f) * 0.5f;
-                setArmPose(BoneSlot.UPPERARM_R, false, -0.28f - point * 0.55f, 0.10f, ARM_DOWN_Z - 0.18f - point * 0.16f);
-                setElbowFlex(BoneSlot.LOWERARM_R, 1.25f - point * 0.58f);
-                setFingerCurl(false, 0.22f);
+                setArmPose(BoneSlot.UPPERARM_R, false, -0.24f - point * 0.42f, 0.10f, ARM_DOWN_Z - 0.16f - point * 0.14f);
+                setElbowFlex(BoneSlot.LOWERARM_R, 1.18f - point * 0.48f);
+                setGripPose(false, 0.18f, 0.15f);
             }
             case USING_PHONE -> {
                 float scroll = FastMath.sin(phase * 2.2f) * 0.04f;
@@ -687,16 +1172,34 @@ public class CharacterAnimationController {
                 setFingerCurl(false, 0.72f);
             }
             case DRINKING -> {
-                // Rhythmic sip cycle: raise bottle to mouth, sip, lower smoothly
-                float sip = FastMath.clamp(FastMath.sin(phase * 0.75f) * 1.4f, 0f, 1f);
-                setCharEuler(BoneSlot.SPINE_02, -0.05f * sip, 0f, 0f);
-                setCharEuler(BoneSlot.HEAD, -0.22f * sip, 0f, 0f);
+                // Smooth 4-stage IK sip cycle: hold -> raise -> drink at mouth -> lower smoothly
+                float cycle = (phase * 0.22f) % 1.0f;
+                if (cycle < 0f) cycle += 1f;
+                float raise01;
+                float tilt01;
+                if (cycle < 0.28f) {
+                    float u = cycle / 0.28f;
+                    raise01 = u * u * (3f - 2f * u);
+                    tilt01 = raise01 * 0.25f;
+                } else if (cycle < 0.62f) {
+                    raise01 = 1f;
+                    float u = FastMath.clamp((cycle - 0.28f) / 0.14f, 0f, 1f);
+                    tilt01 = 0.25f + 0.75f * (u * u * (3f - 2f * u));
+                } else if (cycle < 0.88f) {
+                    float u = (cycle - 0.62f) / 0.26f;
+                    float down = 1f - (u * u * (3f - 2f * u));
+                    raise01 = down;
+                    tilt01 = down * down;
+                } else {
+                    raise01 = 0f;
+                    tilt01 = 0f;
+                }
+                setCharEuler(BoneSlot.SPINE_02, -0.045f * tilt01, 0f, 0f);
+                setCharEuler(BoneSlot.HEAD, -0.22f * tilt01, 0f, 0f);
                 setArmPose(BoneSlot.UPPERARM_L, true, -0.06f, 0f, -ARM_DOWN_Z + 0.08f);
                 setElbowFlex(BoneSlot.LOWERARM_L, 0.26f);
-                setArmPose(BoneSlot.UPPERARM_R, false, -0.24f - sip * 0.85f, 0.25f * sip, ARM_DOWN_Z - 0.14f - sip * 0.12f);
-                setElbowFlex(BoneSlot.LOWERARM_R, 0.92f + sip * 1.05f);
-                setCharEuler(BoneSlot.HAND_R, -0.28f * sip, 0f, 0f);
-                setFingerCurl(false, 0.85f);
+                setGripPose(true, 0.14f, 0.12f);
+                applyDrinkingArmIK(raise01, tilt01, false, 1f);
             }
             case SITTING_IDLE -> {
                 applySeatedLowerBody(0f);
@@ -723,14 +1226,33 @@ public class CharacterAnimationController {
             }
             case SITTING_DRINKING -> {
                 applySeatedLowerBody(0f);
-                float sip = FastMath.clamp(FastMath.sin(phase * 0.72f) * 1.4f, 0f, 1f);
-                setCharEuler(BoneSlot.SPINE_01, 0.04f - 0.04f * sip, 0f, 0f);
-                setCharEuler(BoneSlot.HEAD, -0.20f * sip, 0f, 0f);
+                float cycle = (phase * 0.20f) % 1.0f;
+                if (cycle < 0f) cycle += 1f;
+                float raise01;
+                float tilt01;
+                if (cycle < 0.28f) {
+                    float u = cycle / 0.28f;
+                    raise01 = u * u * (3f - 2f * u);
+                    tilt01 = raise01 * 0.25f;
+                } else if (cycle < 0.62f) {
+                    raise01 = 1f;
+                    float u = FastMath.clamp((cycle - 0.28f) / 0.14f, 0f, 1f);
+                    tilt01 = 0.25f + 0.75f * (u * u * (3f - 2f * u));
+                } else if (cycle < 0.88f) {
+                    float u = (cycle - 0.62f) / 0.26f;
+                    float down = 1f - (u * u * (3f - 2f * u));
+                    raise01 = down;
+                    tilt01 = down * down;
+                } else {
+                    raise01 = 0f;
+                    tilt01 = 0f;
+                }
+                setCharEuler(BoneSlot.SPINE_01, 0.04f - 0.04f * tilt01, 0f, 0f);
+                setCharEuler(BoneSlot.HEAD, -0.20f * tilt01, 0f, 0f);
                 setArmPose(BoneSlot.UPPERARM_L, true, -0.28f, -0.06f, -ARM_DOWN_Z + 0.14f);
                 setElbowFlex(BoneSlot.LOWERARM_L, 1.10f);
-                setArmPose(BoneSlot.UPPERARM_R, false, -0.30f - sip * 0.82f, 0.24f * sip, ARM_DOWN_Z - 0.16f - sip * 0.10f);
-                setElbowFlex(BoneSlot.LOWERARM_R, 1.05f + sip * 0.96f);
-                setFingerCurl(false, 0.85f);
+                setGripPose(true, 0.16f, 0.14f);
+                applyDrinkingArmIK(raise01, tilt01, true, 1f);
             }
             case CYCLING -> {
                 // Seated athletic forward lean gripping handlebars + smooth circular pedaling
@@ -793,13 +1315,10 @@ public class CharacterAnimationController {
             }
             case PEC_DECK -> {
                 float squeeze = (s + 1f) * 0.5f;
-                applySeatedLowerBody(0f);
-                setArmPose(BoneSlot.UPPERARM_L, true, -0.25f - squeeze * 1.05f, -0.25f * squeeze, -0.15f - squeeze * 0.65f);
-                setElbowFlex(BoneSlot.LOWERARM_L, 1.35f - squeeze * 0.25f);
-                setFingerCurl(true, 0.88f);
-                setArmPose(BoneSlot.UPPERARM_R, false, -0.25f - squeeze * 1.05f, 0.25f * squeeze, 0.15f + squeeze * 0.65f);
-                setElbowFlex(BoneSlot.LOWERARM_R, 1.35f - squeeze * 0.25f);
-                setFingerCurl(false, 0.88f);
+                Vector3f headRest = restModelPos.get(BoneSlot.HEAD);
+                float rigScale = headRest != null ? (headRest.y / 1.60f) : 1.0f;
+                com.irontitan.jme.exercise.PecDeckController.applySharedSeatedFlyPose(
+                        this, squeeze, rigScale, 1.0f, 1.0f);
             }
             case LEG_PRESS -> {
                 // Reclined torso pushing legs smoothly up and down on 45° sled
@@ -847,19 +1366,31 @@ public class CharacterAnimationController {
                 setElbowFlex(BoneSlot.LOWERARM_R, 1.15f);
             }
             case PULL_UP -> {
+                // Analytical 2-bone IK overhead pull-up matching StreetPullUp grip collars (±0.34m, y=2.26m)
                 float pull = (s + 1f) * 0.5f;
-                setCharEuler(BoneSlot.THIGH_L, -0.22f, 0f, 0.05f);
-                setCharEuler(BoneSlot.CALF_L, 0.72f, 0f, 0f);
-                setCharEuler(BoneSlot.THIGH_R, -0.22f, 0f, -0.05f);
-                setCharEuler(BoneSlot.CALF_R, 0.72f, 0f, 0f);
-                setCharEuler(BoneSlot.SPINE_02, -0.10f * pull, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_L, -0.24f, 0f, 0.04f);
+                setCharEuler(BoneSlot.CALF_L, 0.82f, 0f, 0f);
+                setCharEuler(BoneSlot.THIGH_R, -0.24f, 0f, -0.04f);
+                setCharEuler(BoneSlot.CALF_R, 0.82f, 0f, 0f);
+                setCharEuler(BoneSlot.SPINE_01, -0.04f * pull, 0f, 0f);
+                setCharEuler(BoneSlot.SPINE_02, -0.08f * pull, 0f, 0f);
                 setCharEuler(BoneSlot.HEAD, -0.14f + 0.08f * pull, 0f, 0f);
-                setArmPose(BoneSlot.UPPERARM_L, true, -0.10f - 0.10f * pull, 0f, 1.18f - pull * 0.88f);
-                setElbowFlex(BoneSlot.LOWERARM_L, 0.14f + pull * 1.45f);
-                setFingerCurl(true, 1.0f);
-                setArmPose(BoneSlot.UPPERARM_R, false, -0.10f - 0.10f * pull, 0f, -1.18f + pull * 0.88f);
-                setElbowFlex(BoneSlot.LOWERARM_R, 0.14f + pull * 1.45f);
-                setFingerCurl(false, 1.0f);
+
+                // Bar height relative to character root (matches rootY = 0.24 + pull * 0.44 -> bar stays fixed at y=2.26!)
+                Vector3f headRest = restModelPos.get(BoneSlot.HEAD);
+                float rigScale = headRest != null ? (headRest.y / 1.60f) : 1.0f;
+                float barCharY = (2.02f - pull * 0.44f) * rigScale;
+                float barCharZ = 0.13f;
+                float gripX = 0.30f;
+                Vector3f fHat = new Vector3f(0f, 0.94f - 0.14f * pull, 0.34f + 0.22f * pull).normalizeLocal();
+                Vector3f pHat = new Vector3f(0f, -0.34f - 0.22f * pull, 0.94f - 0.14f * pull).normalizeLocal();
+
+                solveArmIK(true, new Vector3f(gripX, barCharY, barCharZ),
+                        new Vector3f(0.42f, -0.68f, 0.60f), fHat, pHat, 0.023f, 1.0f);
+                solveArmIK(false, new Vector3f(-gripX, barCharY, barCharZ),
+                        new Vector3f(-0.42f, -0.68f, 0.60f), fHat, pHat, 0.023f, 1.0f);
+                setGripPose(true, 0.94f, 0.86f);
+                setGripPose(false, 0.94f, 0.86f);
             }
             case DIPS -> {
                 float depth = (s + 1f) * 0.5f;
@@ -938,30 +1469,159 @@ public class CharacterAnimationController {
         setCharEuler(BoneSlot.FOOT_R, 0.04f, 0f, 0f);
     }
 
+    private boolean isLocomotionState(AnimState st) {
+        return st == AnimState.IDLE || st == AnimState.WALKING || st == AnimState.RUNNING
+                || st == AnimState.SPRINTING || st == AnimState.TURNING || st == AnimState.STOP;
+    }
+
+    /**
+     * Phase 8 Continuous Biomechanical Locomotion Blend Tree (Idle <-> Walk <-> Athletic Run):
+     * - Driven directly by real floor displacement (zero foot sliding during accel, decel, turning, or wall contact)
+     * - Distinct walking gait (inverted-pendulum pelvic rise, heel-strike ankle dorsiflexion, relaxed arm swing)
+     *   vs athletic running gait (forward trunk lean, flight spring bob, high knee drive, bent-elbow arm pump)
+     * - Smooth inward corner banking, thoracic counter-rotation, head turn lead-in, and living breathing idle!
+     */
+    private void applyContinuousPlayerLocomotion() {
+        float speed = locoActualSpeed;
+        float walkEnd = locoWalkSpeed * 0.92f;
+        float rawWalk = FastMath.clamp(speed / Math.max(0.5f, walkEnd), 0f, 1f);
+        float walkT = rawWalk * rawWalk * (3f - 2f * rawWalk);
+
+        float rawRun = FastMath.clamp((speed - walkEnd) / Math.max(0.5f, locoRunSpeed - walkEnd), 0f, 1f);
+        if (locoDashing) {
+            rawRun = 1.0f;
+            walkT = 1.0f;
+        }
+        float runT = rawRun * rawRun * (3f - 2f * rawRun);
+
+        float s = FastMath.sin(locoStridePhase);
+        float c = FastMath.cos(locoStridePhase);
+
+        float idleWeight = 1.0f - walkT;
+        float breath = FastMath.sin(idleClock * 1.45f);
+        float slowShift = FastMath.sin(idleClock * 0.62f);
+        float idleHeadYaw = FastMath.sin(idleClock * 0.42f) * 0.055f;
+
+        // Cornering banking roll + head/torso lead into turn direction
+        float turnNorm = FastMath.clamp(locoTurnRate / 3.4f, -1f, 1f);
+        float bankRoll = turnNorm * (0.045f + 0.065f * runT) * walkT;
+        float headTurnLead = turnNorm * (0.14f + 0.08f * walkT);
+
+        // Forward athletic trunk inclination (upright walk -> dynamic running lean + subtle accel/brake inertia!)
+        float forwardLean = walkT * FastMath.interpolateLinear(runT, 0.045f, 0.20f)
+                + FastMath.clamp(locoAccelTilt, -0.8f, 0.8f) * 0.065f;
+
+        // Biomechanical vertical pelvic oscillation:
+        // Lowest at double-support / foot-strike impact (s^2), highest at single-leg mid-stance / flight!
+        float walkBob = 0.004f + (s * s) * 0.026f;
+        float runBob = 0.012f + (s * s) * 0.054f;
+        targetPelvisDrop = walkT * FastMath.interpolateLinear(runT, walkBob, runBob);
+
+        // Pelvis yaw & natural pelvic list (hip drop toward swing leg) + thoracic counter-rotation
+        float pelvisYaw = s * walkT * FastMath.interpolateLinear(runT, 0.075f, 0.125f) + slowShift * 0.012f * idleWeight;
+        float pelvisRoll = s * walkT * FastMath.interpolateLinear(runT, 0.032f, 0.048f) + slowShift * 0.014f * idleWeight - bankRoll;
+        setCharEuler(BoneSlot.PELVIS, forwardLean * 0.22f, pelvisYaw, pelvisRoll);
+
+        float spineCounterYaw = -s * walkT * FastMath.interpolateLinear(runT, 0.068f, 0.135f);
+        setCharEuler(BoneSlot.SPINE_01, forwardLean * 0.56f, spineCounterYaw * 0.55f, -bankRoll * 0.45f);
+        setCharEuler(BoneSlot.SPINE_02, forwardLean * 0.28f + breath * 0.026f * idleWeight + breath * 0.012f * walkT,
+                spineCounterYaw * 0.45f + headTurnLead * 0.25f, -bankRoll * 0.30f);
+        setCharEuler(BoneSlot.SPINE_03, breath * 0.014f * idleWeight, headTurnLead * 0.18f, 0f);
+
+        // Head stabilized gently upright while leading naturally into corners!
+        setCharEuler(BoneSlot.HEAD, -forwardLean * 0.52f + breath * 0.010f * idleWeight,
+                headTurnLead + idleHeadYaw * idleWeight - spineCounterYaw * 0.30f, -bankRoll * 0.22f);
+
+        float clavTwist = -s * walkT * FastMath.interpolateLinear(runT, 0.075f, 0.13f);
+        setCharEuler(BoneSlot.CLAVICLE_L, 0f, clavTwist, breath * 0.016f * idleWeight);
+        setCharEuler(BoneSlot.CLAVICLE_R, 0f, clavTwist, -breath * 0.016f * idleWeight);
+
+        // Left & Right Asymmetric Human Gait Legs (Stance push-back vs Swing knee clearance + heel-strike/toe-off ankle!)
+        applyBiomechanicalLeg(BoneSlot.THIGH_L, BoneSlot.CALF_L, BoneSlot.FOOT_L, s, c, walkT, runT, true);
+        applyBiomechanicalLeg(BoneSlot.THIGH_R, BoneSlot.CALF_R, BoneSlot.FOOT_R, -s, -c, walkT, runT, false);
+
+        // Standing-in-place turn step micro-shift when turning near zero ground speed
+        if (idleWeight > 0.55f && Math.abs(turnNorm) > 0.18f) {
+            float pivotStep = FastMath.sin(idleClock * 6.5f) * Math.abs(turnNorm) * idleWeight;
+            setCharEuler(BoneSlot.THIGH_L, -pivotStep * 0.10f, 0f, 0.03f);
+            setCharEuler(BoneSlot.CALF_L, Math.max(0f, pivotStep) * 0.18f + 0.04f, 0f, 0f);
+            setCharEuler(BoneSlot.THIGH_R, pivotStep * 0.10f, 0f, -0.03f);
+            setCharEuler(BoneSlot.CALF_R, Math.max(0f, -pivotStep) * 0.18f + 0.04f, 0f, 0f);
+        }
+
+        // Coordinated Opposite Arm Swing (relaxed pendulum walk -> crisp 90-deg athletic running arm pump!)
+        float armSwingAmp = walkT * FastMath.interpolateLinear(runT, 0.36f, 0.80f);
+        float armAbductIdle = 0.055f + breath * 0.020f;
+        float armAbductMove = FastMath.interpolateLinear(runT, 0.085f, 0.135f);
+        float armAbduct = FastMath.interpolateLinear(walkT, armAbductIdle, armAbductMove);
+
+        float elbowBase = FastMath.interpolateLinear(walkT, 0.24f, FastMath.interpolateLinear(runT, 0.22f, 1.24f));
+        float elbowSwingGain = walkT * FastMath.interpolateLinear(runT, 0.36f, 0.44f);
+        float handCurl = FastMath.interpolateLinear(walkT, 0.14f, FastMath.interpolateLinear(runT, 0.22f, 0.64f));
+
+        float armLX = -0.04f * idleWeight + s * armSwingAmp - runT * 0.14f * walkT;
+        float armRX = -0.04f * idleWeight - s * armSwingAmp - runT * 0.14f * walkT;
+        float armTwistIn = runT * 0.22f * walkT;
+
+        setArmPose(BoneSlot.UPPERARM_L, true, armLX, -armTwistIn, -ARM_DOWN_Z + armAbduct);
+        setElbowFlex(BoneSlot.LOWERARM_L, elbowBase + Math.max(0f, -s) * elbowSwingGain);
+        setCharEuler(BoneSlot.HAND_L, -0.06f + s * 0.09f * walkT, -armTwistIn * 0.4f, -0.07f);
+        setFingerCurl(true, handCurl);
+
+        setArmPose(BoneSlot.UPPERARM_R, false, armRX, armTwistIn, ARM_DOWN_Z - armAbduct);
+        setElbowFlex(BoneSlot.LOWERARM_R, elbowBase + Math.max(0f, s) * elbowSwingGain);
+        setCharEuler(BoneSlot.HAND_R, -0.06f - s * 0.09f * walkT, armTwistIn * 0.4f, 0.07f);
+        setFingerCurl(false, handCurl);
+    }
+
+    private void applyBiomechanicalLeg(BoneSlot thigh, BoneSlot calf, BoneSlot foot,
+                                       float s, float c, float walkT, float runT, boolean isLeft) {
+        float swingLift = Math.max(0f, c);
+        float heelStrike = Math.max(0f, s);
+        float toeOff = Math.max(0f, -s);
+
+        float walkThigh = -s * 0.44f - swingLift * 0.08f;
+        float walkCalf = 0.09f + swingLift * 0.72f + toeOff * 0.22f + heelStrike * 0.05f;
+        float walkFoot = -heelStrike * 0.18f + toeOff * 0.30f - swingLift * 0.06f;
+
+        float runThigh = -s * 0.84f - swingLift * 0.16f;
+        float runCalf = 0.18f + swingLift * 1.38f + toeOff * 0.38f;
+        float runFoot = -heelStrike * 0.14f + toeOff * 0.42f;
+
+        float tAngle = walkT * FastMath.interpolateLinear(runT, walkThigh, runThigh);
+        float cAngle = walkT * FastMath.interpolateLinear(runT, walkCalf, runCalf);
+        float fAngle = walkT * FastMath.interpolateLinear(runT, walkFoot, runFoot);
+        float stanceSpread = (isLeft ? 0.025f : -0.025f) * (1.0f - walkT * 0.55f);
+
+        setCharEuler(thigh, tAngle, 0f, stanceSpread);
+        setCharEuler(calf, cAngle, 0f, 0f);
+        setCharEuler(foot, fAngle, 0f, 0f);
+    }
+
     private void applyHumanStride(float legAmp, float armAmp, float kneeBendAmp, float elbowBendBase,
                                   float forwardLean, float s, float c) {
-        targetPelvisDrop = Math.abs(c) * 0.035f;
-        setCharEuler(BoneSlot.PELVIS, 0f, s * 0.04f, s * 0.025f);
-        setCharEuler(BoneSlot.SPINE_01, forwardLean, -s * 0.06f, 0f);
+        // Upgraded shared biomechanical stride for all gym NPCs (inverted-pendulum bob + heel-strike/toe-off!)
+        float runT = FastMath.clamp((legAmp - 0.44f) / 0.42f, 0f, 1f);
+        targetPelvisDrop = 0.005f + (s * s) * FastMath.interpolateLinear(runT, 0.026f, 0.052f);
+        setCharEuler(BoneSlot.PELVIS, forwardLean * 0.22f, s * (0.065f + 0.045f * runT), s * 0.030f);
+        setCharEuler(BoneSlot.SPINE_01, forwardLean * 0.65f, -s * (0.060f + 0.050f * runT), 0f);
+        setCharEuler(BoneSlot.SPINE_02, forwardLean * 0.25f, -s * (0.045f + 0.040f * runT), 0f);
+        setCharEuler(BoneSlot.HEAD, -forwardLean * 0.50f, s * 0.03f, 0f);
         setCharEuler(BoneSlot.CLAVICLE_L, 0f, -s * 0.08f, 0f);
         setCharEuler(BoneSlot.CLAVICLE_R, 0f, -s * 0.08f, 0f);
 
-        // Opposite arm and leg swing together: Left leg forward (-rx) <-> Right arm forward (-rx)
-        setCharEuler(BoneSlot.THIGH_L, -s * legAmp, 0f, 0f);
-        setCharEuler(BoneSlot.CALF_L, Math.max(0f, c) * kneeBendAmp + 0.08f, 0f, 0f);
-        setCharEuler(BoneSlot.FOOT_L, Math.max(0f, s) * 0.18f, 0f, 0f);
+        applyBiomechanicalLeg(BoneSlot.THIGH_L, BoneSlot.CALF_L, BoneSlot.FOOT_L, s, c, 1f, runT, true);
+        applyBiomechanicalLeg(BoneSlot.THIGH_R, BoneSlot.CALF_R, BoneSlot.FOOT_R, -s, -c, 1f, runT, false);
 
-        setCharEuler(BoneSlot.THIGH_R, s * legAmp, 0f, 0f);
-        setCharEuler(BoneSlot.CALF_R, Math.max(0f, -c) * kneeBendAmp + 0.08f, 0f, 0f);
-        setCharEuler(BoneSlot.FOOT_R, Math.max(0f, -s) * 0.18f, 0f, 0f);
+        setArmPose(BoneSlot.UPPERARM_L, true, s * armAmp - runT * 0.12f, -runT * 0.18f, -ARM_DOWN_Z + 0.09f + runT * 0.04f);
+        setElbowFlex(BoneSlot.LOWERARM_L, elbowBendBase + Math.max(0f, -s) * 0.40f);
+        setCharEuler(BoneSlot.HAND_L, -0.06f + s * 0.09f, 0f, -0.06f);
+        setFingerCurl(true, 0.18f + runT * 0.42f);
 
-        setArmPose(BoneSlot.UPPERARM_L, true, s * armAmp, 0f, -ARM_DOWN_Z + 0.08f);
-        setElbowFlex(BoneSlot.LOWERARM_L, elbowBendBase + Math.max(0f, -s) * 0.42f);
-        setCharEuler(BoneSlot.HAND_L, -0.08f + s * 0.10f, 0f, -0.06f);
-
-        setArmPose(BoneSlot.UPPERARM_R, false, -s * armAmp, 0f, ARM_DOWN_Z - 0.08f);
-        setElbowFlex(BoneSlot.LOWERARM_R, elbowBendBase + Math.max(0f, s) * 0.42f);
-        setCharEuler(BoneSlot.HAND_R, -0.08f - s * 0.10f, 0f, 0.06f);
+        setArmPose(BoneSlot.UPPERARM_R, false, -s * armAmp - runT * 0.12f, runT * 0.18f, ARM_DOWN_Z - 0.09f - runT * 0.04f);
+        setElbowFlex(BoneSlot.LOWERARM_R, elbowBendBase + Math.max(0f, s) * 0.40f);
+        setCharEuler(BoneSlot.HAND_R, -0.06f - s * 0.09f, 0f, 0.06f);
+        setFingerCurl(false, 0.18f + runT * 0.42f);
     }
 
     /**

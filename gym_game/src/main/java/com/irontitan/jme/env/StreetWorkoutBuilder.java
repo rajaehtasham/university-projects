@@ -141,20 +141,21 @@ public final class StreetWorkoutBuilder {
         addBox(arch, "ArchPostR", 0.14f, 3.05f, 0.14f, 1.65f, 1.525f, 0f, mats.powderCoatedBlack);
         addBox(arch, "ArchHeader", 3.55f, 0.48f, 0.16f, 0f, 2.98f, 0f, mats.powderCoatedBlack);
         addBox(arch, "ArchAccent", 3.45f, 0.04f, 0.18f, 0f, 2.72f, 0f, mats.accentAmber);
-        // Signage readable from inside reception doors AND from courtyard
-        Material parkSignMat = GymMaterialLibrary.unshadedTex(am,
-                GymTextureGenerator.createZoneSignTexture("STREET WORKOUT PARK", "PULL-UPS  •  DIPS  •  CALISTHENICS", new Color(230, 148, 48)),
+        // Signage readable from inside reception doors AND from courtyard (aspect-matched, 26mm clear of ArchAccent -> zero z-fighting!)
+        Material parkSignMat = GymMaterialLibrary.signageFace(am,
+                GymTextureGenerator.createZoneSignTexture("STREET WORKOUT PARK", "PULL-UPS  •  DIPS  •  CALISTHENICS",
+                        new Color(230, 148, 48), 3.10f / 0.38f),
                 new ColorRGBA(0.96f, 0.96f, 0.96f, 1f));
         Quad qFront = new Quad(3.10f, 0.38f);
         Geometry gFront = new Geometry("ArchSign_S", qFront);
-        gFront.setLocalTranslation(-1.55f, 2.79f, 0.09f);
+        gFront.setLocalTranslation(-1.55f, 2.79f, 0.116f);
         gFront.setMaterial(parkSignMat);
         gFront.setShadowMode(ShadowMode.Off);
         arch.attachChild(gFront);
 
         Quad qBack = new Quad(3.10f, 0.38f);
         Geometry gBack = new Geometry("ArchSign_N", qBack);
-        gBack.setLocalTranslation(1.55f, 2.79f, -0.09f);
+        gBack.setLocalTranslation(1.55f, 2.79f, -0.116f);
         gBack.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y));
         gBack.setMaterial(parkSignMat);
         gBack.setShadowMode(ShadowMode.Off);

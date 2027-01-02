@@ -1,5 +1,6 @@
 package com.irontitan.jme.challenge;
 
+import com.irontitan.jme.ui.ModernUiTheme;
 import com.jme3.asset.AssetManager;
 import com.jme3.scene.Node;
 import com.jme3.texture.Image;
@@ -134,100 +135,69 @@ public final class ChallengeUI {
 
     private Texture2D renderMenuTexture(List<ChallengeDefinition> all, Set<String> completedIds, String preferredOpp) {
         int w = 960;
-        int h = 470;
+        int h = 480;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        Color accent = new Color(235, 134, 52);
-        g.setColor(new Color(12, 15, 22, 238));
-        g.fillRoundRect(4, 4, w - 8, h - 8, 22, 22);
-        g.setColor(accent);
-        g.setStroke(new BasicStroke(3.2f));
-        g.drawRoundRect(4, 4, w - 8, h - 8, 22, 22);
+        Color accent = ModernUiTheme.ACCENT_AMBER;
+        ModernUiTheme.drawGlassCard(g, 4, 4, w - 8, h - 8, 20, accent);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 28));
-        g.setColor(Color.WHITE);
-        g.drawString("IRON TITAN FITNESS CHALLENGES", 28, 44);
+        g.setFont(ModernUiTheme.displayFont(25f, 0.06f));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
+        g.drawString("FITNESS CHALLENGES", 28, 43);
+        ModernUiTheme.drawStatusPill(g, w - 210, 16, 182, 32,
+                "BADGES  " + completedIds.size() + " / " + all.size(), ModernUiTheme.ACCENT_EMERALD);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 16));
-        g.setColor(new Color(134, 224, 164));
-        g.drawString("BADGES EARNED: " + completedIds.size() + " / " + all.size(), w - 235, 42);
-
-        // Category tabs ([Q] / [Tab] to switch category)
+        // Category tabs ([Tab] to switch category)
         int tabX = 28;
         for (ChallengeCategory cat : ChallengeCategory.values()) {
             boolean active = (cat == selectedCategory);
-            g.setColor(active ? accent : new Color(36, 42, 56));
-            g.fillRoundRect(tabX, 62, 235, 34, 10, 10);
-            g.setFont(new Font("SansSerif", Font.BOLD, 16));
-            g.setColor(active ? new Color(16, 18, 24) : new Color(186, 198, 214));
-            g.drawString(cat.getLabel().toUpperCase(), tabX + 16, 85);
-            tabX += 248;
+            ModernUiTheme.drawStatusPill(g, tabX, 62, 224, 34,
+                    cat.getLabel().toUpperCase(), active ? accent : ModernUiTheme.TEXT_MUTED);
+            tabX += 236;
         }
-        g.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        g.setColor(new Color(175, 188, 206));
-        g.drawString("[TAB] Switch Category", w - 175, 84);
+        ModernUiTheme.drawKeycap(g, "TAB", w - 190, 67, 24, accent);
+        g.setFont(ModernUiTheme.bodyFont(13.5f, true));
+        g.setColor(ModernUiTheme.TEXT_SECONDARY);
+        g.drawString("Switch Category", w - 134, 84);
 
-        if (preferredOpp != null && !preferredOpp.isEmpty()) {
-            g.setFont(new Font("SansSerif", Font.BOLD, 15));
-            g.setColor(new Color(255, 206, 112));
-            g.drawString("Selected Rival: " + preferredOpp + "  (Live Animated NPC Competition!)", 28, 120);
-        } else {
-            g.setFont(new Font("SansSerif", Font.PLAIN, 15));
-            g.setColor(new Color(186, 198, 214));
-            g.drawString("Compete head-to-head against animated gym rivals — only full completed reps count!", 28, 120);
-        }
+        g.setFont(ModernUiTheme.bodyFont(14.5f, preferredOpp != null && !preferredOpp.isEmpty()));
+        g.setColor(preferredOpp != null && !preferredOpp.isEmpty() ? ModernUiTheme.ACCENT_GOLD : ModernUiTheme.TEXT_SECONDARY);
+        g.drawString(preferredOpp != null && !preferredOpp.isEmpty()
+                ? "Selected Rival: " + preferredOpp + "  (Live Animated NPC Competition)"
+                : "Compete head-to-head against animated gym rivals — only full completed reps count!", 28, 120);
 
-        // Filtered challenges for active category
         List<ChallengeDefinition> filtered = all.stream().filter(c -> c.getCategory() == selectedCategory).toList();
-        int rowY = 162;
+        int rowY = 136;
         for (int i = 0; i < filtered.size() && i < 4; i++) {
             ChallengeDefinition c = filtered.get(i);
             boolean done = completedIds.contains(c.getId());
-
-            g.setColor(new Color(255, 255, 255, i % 2 == 0 ? 14 : 8));
-            g.fillRoundRect(26, rowY - 30, w - 52, 62, 12, 12);
-
-            g.setFont(new Font("SansSerif", Font.BOLD, 20));
-            g.setColor(accent);
-            g.drawString("[" + (i + 1) + "]", 40, rowY - 2);
-
             String targetTag = c.isDurationBased()
-                    ? "  (" + (int) c.getTargetValue() + "s)"
-                    : "  (" + (int) c.getTargetValue() + " reps)";
-            g.setColor(Color.WHITE);
-            g.drawString(c.getTitle() + targetTag + (done ? "  [DONE]" : ""), 84, rowY - 2);
-
-            g.setFont(new Font("SansSerif", Font.PLAIN, 14));
-            g.setColor(new Color(188, 200, 216));
-            g.drawString(c.getDescription(), 84, rowY + 21);
-
-            // Clean right-aligned rewards & badge (zero overlap with left description!)
-            g.setFont(new Font("SansSerif", Font.BOLD, 16));
-            g.setColor(new Color(122, 232, 156));
-            String rewardStr = "+$" + c.getRewardCash() + "  +" + c.getRewardXp() + " XP";
-            int rw = g.getFontMetrics().stringWidth(rewardStr);
-            g.drawString(rewardStr, w - 42 - rw, rowY - 2);
-
-            g.setFont(new Font("SansSerif", Font.PLAIN, 13));
-            g.setColor(new Color(235, 198, 108));
-            String badgeStr = "Badge: " + c.getBadgeName();
-            int bw = g.getFontMetrics().stringWidth(badgeStr);
-            g.drawString(badgeStr, w - 42 - bw, rowY + 21);
-
+                    ? " (" + (int) c.getTargetValue() + "s)"
+                    : " (" + (int) c.getTargetValue() + " reps)";
+            String rewardStr = "+$" + c.getRewardCash() + "  •  +" + c.getRewardXp() + " XP" + (done ? "  [DONE]" : "");
+            ModernUiTheme.drawOptionRow(g, 26, rowY, w - 52, 62,
+                    String.valueOf(i + 1), c.getTitle() + targetTag, c.getDescription(), rewardStr,
+                    i == 0, true, done ? ModernUiTheme.ACCENT_EMERALD : accent);
             rowY += 70;
         }
 
-        g.setColor(new Color(255, 255, 255, 28));
-        g.fillRect(26, h - 46, w - 52, 1);
-        g.setFont(new Font("SansSerif", Font.BOLD, 16));
-        g.setColor(new Color(184, 196, 214));
-        g.drawString("[1-" + filtered.size() + "] Start Challenge   |   [TAB] Next Category   |   [ESC] Close", 32, h - 18);
+        g.setColor(ModernUiTheme.DIVIDER);
+        g.fillRect(26, h - 48, w - 52, 1);
+        int fx = 28;
+        fx += ModernUiTheme.drawKeycap(g, "1-" + filtered.size(), fx, h - 38, 24, accent) + 8;
+        g.setFont(ModernUiTheme.bodyFont(14f, true));
+        g.setColor(ModernUiTheme.TEXT_SECONDARY);
+        g.drawString("Start Challenge", fx, h - 21);
+        fx += 140;
+        fx += ModernUiTheme.drawKeycap(g, "TAB", fx, h - 38, 24, ModernUiTheme.ACCENT_CYAN) + 8;
+        g.drawString("Category", fx, h - 21);
+        fx += 96;
+        fx += ModernUiTheme.drawKeycap(g, "ESC", fx, h - 38, 24, ModernUiTheme.TEXT_MUTED) + 8;
+        g.drawString("Close", fx, h - 21);
 
         g.dispose();
-        return toTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private Texture2D renderHudTexture(ChallengeDefinition def, float playerVal, float npcVal,
@@ -235,81 +205,66 @@ public final class ChallengeUI {
         int w = 440;
         int h = 210;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        g.setColor(new Color(12, 16, 24, 224));
-        g.fillRoundRect(3, 3, w - 6, h - 6, 16, 16);
-        g.setColor(new Color(235, 146, 56));
-        g.setStroke(new BasicStroke(2.6f));
-        g.drawRoundRect(3, 3, w - 6, h - 6, 16, 16);
+        ModernUiTheme.drawGlassCard(g, 3, 3, w - 6, h - 6, 16, ModernUiTheme.ACCENT_AMBER);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 18));
-        g.setColor(new Color(246, 178, 78));
-        g.drawString(def.getTitle().toUpperCase(), 16, 28);
+        g.setFont(ModernUiTheme.displayFont(17f, 0.05f));
+        g.setColor(ModernUiTheme.ACCENT_GOLD);
+        g.drawString(def.getTitle().toUpperCase(), 18, 29);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 16));
-        g.setColor(Color.WHITE);
-        g.drawString(String.format("%.0fs", Math.max(0f, timeLeft)), w - 54, 28);
+        ModernUiTheme.drawStatusPill(g, w - 76, 11, 60, 26,
+                String.format("%.0fs", Math.max(0f, timeLeft)), ModernUiTheme.ACCENT_CYAN);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        g.setColor(new Color(188, 200, 218));
-        g.drawString(def.getObjectiveText(), 16, 50);
+        g.setFont(ModernUiTheme.bodyFont(13.5f, false));
+        g.setColor(ModernUiTheme.TEXT_SECONDARY);
+        g.drawString(def.getObjectiveText(), 18, 52);
 
         String unit = def.isDurationBased() ? "s" : " reps";
         float target = Math.max(1f, def.getTargetValue());
 
-        // Player progress bar
-        g.setFont(new Font("SansSerif", Font.BOLD, 15));
-        g.setColor(new Color(110, 232, 156));
+        g.setFont(ModernUiTheme.bodyFont(14f, true));
+        g.setColor(ModernUiTheme.ACCENT_EMERALD);
         String pStr = def.isDurationBased()
                 ? String.format("YOU: %.1f / %.0f%s", playerVal, target, unit)
                 : String.format("YOU: %d / %d%s", (int) playerVal, (int) target, unit);
-        g.drawString(pStr, 16, 82);
-        drawProgressBar(g, 16, 90, w - 32, 18, playerVal / target, new Color(72, 214, 134));
+        g.drawString(pStr, 18, 82);
+        ModernUiTheme.drawProgressBar(g, 18, 90, w - 36, 16, playerVal / target, ModernUiTheme.ACCENT_EMERALD);
 
-        // NPC Opponent progress bar
-        g.setColor(new Color(245, 132, 112));
+        g.setColor(ModernUiTheme.ACCENT_CRIMSON);
         String nStr = def.isDurationBased()
                 ? String.format("%s: %.1f / %.0f%s", oppName.toUpperCase(), npcVal, target, unit)
                 : String.format("%s: %d / %d%s", oppName.toUpperCase(), (int) npcVal, (int) target, unit);
-        g.drawString(nStr, 16, 134);
-        drawProgressBar(g, 16, 142, w - 32, 18, npcVal / target, new Color(235, 96, 82));
+        g.drawString(nStr, 18, 134);
+        ModernUiTheme.drawProgressBar(g, 18, 142, w - 36, 16, npcVal / target, ModernUiTheme.ACCENT_CRIMSON);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        g.setColor(new Color(180, 192, 210));
-        g.drawString(waiting ? "Starting exercise..." : "Complete full reps cleanly! [ESC] Forfeit", 16, 190);
+        g.setFont(ModernUiTheme.bodyFont(12.5f, false));
+        g.setColor(ModernUiTheme.TEXT_MUTED);
+        g.drawString(waiting ? "Starting exercise..." : "Complete full reps cleanly  •  [ESC] Forfeit", 18, 188);
 
         g.dispose();
-        return toTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private Texture2D renderResultTexture(String headline, String summary, boolean victory) {
         int w = 720;
-        int h = 152;
+        int h = 148;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        Color border = victory ? new Color(96, 226, 146) : new Color(238, 128, 86);
-        g.setColor(new Color(12, 16, 24, 236));
-        g.fillRoundRect(4, 4, w - 8, h - 8, 18, 18);
-        g.setColor(border);
-        g.setStroke(new BasicStroke(3.2f));
-        g.drawRoundRect(4, 4, w - 8, h - 8, 18, 18);
+        Color border = victory ? ModernUiTheme.ACCENT_EMERALD : ModernUiTheme.ACCENT_AMBER;
+        ModernUiTheme.drawGlassCard(g, 4, 4, w - 8, h - 8, 18, border);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 30));
+        g.setFont(ModernUiTheme.displayFont(27f, 0.05f));
         g.setColor(border);
         g.drawString(headline, 28, 54);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 20));
-        g.setColor(Color.WHITE);
-        g.drawString(summary, 28, 102);
+        g.setFont(ModernUiTheme.bodyFont(18.5f, false));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
+        g.drawString(summary, 28, 98);
 
         g.dispose();
-        return toTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private void drawProgressBar(Graphics2D g, int x, int y, int w, int h, float frac, Color fill) {

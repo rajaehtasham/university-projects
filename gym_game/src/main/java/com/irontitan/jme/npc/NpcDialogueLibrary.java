@@ -43,10 +43,11 @@ public final class NpcDialogueLibrary {
         TEASE_RUDE,
         ASK_WORK_IN_EQUIPMENT,
         TRIGGER_INSTAGRAM_EVENT,
-        // Phase 5 Integrated Activities (Tasks, Challenges, Cafe)
+        // Phase 5 Integrated Activities (Tasks, Challenges, Cafe, Ring Sparring)
         OFFER_HELP_TASK,
         START_CHALLENGE_COMPETITION,
         OPEN_CAFE_MENU,
+        START_SPARRING,
         END_CONVERSATION
     }
 
@@ -353,6 +354,9 @@ public final class NpcDialogueLibrary {
             options.add(new DialogueOption("Ask for motivation", OptionAction.ASK_MOTIVATION));
             options.add(new DialogueOption("Help Trainer with a gym task (+Cash/XP)", OptionAction.OFFER_HELP_TASK));
             options.add(new DialogueOption("Start a Fitness Challenge", OptionAction.START_CHALLENGE_COMPETITION));
+            if (com.irontitan.jme.boxing.BoxingSparringSystem.isEligibleBoxerId(def.getId())) {
+                options.add(new DialogueOption("Start Sparring (Boxing Ring)", OptionAction.START_SPARRING));
+            }
             return options;
         }
 
@@ -375,9 +379,12 @@ public final class NpcDialogueLibrary {
         options.add(new DialogueOption("Chat about today's workout", OptionAction.FRIENDLY_CHAT));
         options.add(new DialogueOption("Share a gym joke", OptionAction.FUNNY_BANTER));
 
-        // Phase 5 Head-to-Head NPC Fitness Challenge option for competitive/active gym members!
+        // Phase 5 Head-to-Head NPC Fitness Challenge & Boxing Ring Sparring options for eligible members!
         if (role == NpcRole.REGULAR_MEMBER) {
             options.add(new DialogueOption("Challenge " + def.getDisplayName() + " to a Fitness Competition!", OptionAction.START_CHALLENGE_COMPETITION));
+            if (com.irontitan.jme.boxing.BoxingSparringSystem.isEligibleBoxerId(def.getId())) {
+                options.add(new DialogueOption("Start Sparring (Boxing Ring)", OptionAction.START_SPARRING));
+            }
         }
 
         // Preserve existing funny Instagram interaction as an OPTIONAL dialogue choice on eligible female gym members!

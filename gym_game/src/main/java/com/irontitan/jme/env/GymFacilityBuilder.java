@@ -127,13 +127,14 @@ public final class GymFacilityBuilder {
         infoBoard.setLocalTranslation(-1.95f, 0f, -8.35f);
         addBox(infoBoard, "StandBase", 0.42f, 0.04f, 0.34f, 0f, 0.02f, 0f, mats.powderCoatedBlack);
         addCylinderY(infoBoard, "StandPost", 0.022f, 1.12f, 0f, 0.58f, 0f, mats.brushedBrassTrim);
-        addBox(infoBoard, "BoardBack", 0.56f, 0.38f, 0.03f, 0f, 1.18f, 0f, mats.powderCoatedBlack);
+        addBox(infoBoard, "BoardBack", 0.56f, 0.38f, 0.024f, 0f, 1.18f, -0.014f, mats.powderCoatedBlack);
         Quad infoQuad = new Quad(0.52f, 0.34f);
         Geometry infoFace = new Geometry("InfoFace", infoQuad);
-        infoFace.setLocalTranslation(-0.26f, 1.01f, 0.018f);
-        infoFace.setMaterial(GymMaterialLibrary.unshadedTex(am,
-                GymTextureGenerator.createZoneSignTexture("WELCOME MEMBERS", "CHECK-IN  •  TOWEL SERVICE  •  PRO SHOP", new Color(214, 146, 62)),
-                new ColorRGBA(0.95f, 0.95f, 0.95f, 1f)));
+        infoFace.setLocalTranslation(-0.26f, 1.01f, 0.022f);
+        infoFace.setMaterial(GymMaterialLibrary.signageFace(am,
+                GymTextureGenerator.createZoneSignTexture("WELCOME MEMBERS", "CHECK-IN  •  TOWEL SERVICE  •  PRO SHOP",
+                        new Color(214, 146, 62), 0.52f / 0.34f),
+                new ColorRGBA(0.96f, 0.96f, 0.96f, 1f)));
         infoFace.setShadowMode(ShadowMode.Off);
         infoBoard.attachChild(infoFace);
         reception.attachChild(infoBoard);
@@ -248,11 +249,11 @@ public final class GymFacilityBuilder {
         addBox(fridge, "FridgeHandle", 0.025f, 0.45f, 0.04f, 0.27f, 0.95f, 0.35f, mats.polishedChrome);
         node.attachChild(fridge);
 
-        // Countertop framed Nutrition Menu Board
-        addBox(node, "MenuBack", 0.96f, 0.50f, 0.03f, 0.02f, 1.38f, -0.34f, mats.powderCoatedBlack);
+        // Countertop framed Nutrition Menu Board (25mm separation from backing -> zero z-fighting!)
+        addBox(node, "MenuBack", 0.96f, 0.50f, 0.024f, 0.02f, 1.38f, -0.355f, mats.powderCoatedBlack);
         Quad mq = new Quad(0.90f, 0.44f);
         Geometry mf = new Geometry("MenuFace", mq);
-        mf.setLocalTranslation(-0.43f, 1.16f, -0.32f);
+        mf.setLocalTranslation(-0.43f, 1.16f, -0.318f);
         mf.setMaterial(mats.shakeMenuBoard);
         mf.setShadowMode(ShadowMode.Off);
         node.attachChild(mf);
@@ -310,13 +311,14 @@ public final class GymFacilityBuilder {
             node.attachChild(bulb);
         }
 
-        // Illuminated "IRON TITAN CAFE" overhead sign plaque above bar counter
-        addBox(node, "CafeSignBar", 1.85f, 0.34f, 0.04f, 0f, 2.52f, -0.36f, mats.powderCoatedBlack);
+        // Illuminated "RECOVERY CAFE" overhead sign plaque above bar counter (aspect-matched, 26mm clear of backing!)
+        addBox(node, "CafeSignBar", 1.85f, 0.34f, 0.030f, 0f, 2.52f, -0.375f, mats.powderCoatedBlack);
         Quad csq = new Quad(1.76f, 0.28f);
         Geometry csf = new Geometry("CafeSignFace", csq);
-        csf.setLocalTranslation(-0.88f, 2.38f, -0.335f);
-        csf.setMaterial(GymMaterialLibrary.unshadedTex(am,
-                GymTextureGenerator.createZoneSignTexture("RECOVERY CAFE", "SHAKES  •  ESPRESSO  •  HYDRATION", new Color(224, 162, 68)),
+        csf.setLocalTranslation(-0.88f, 2.38f, -0.334f);
+        csf.setMaterial(GymMaterialLibrary.signageFace(am,
+                GymTextureGenerator.createZoneSignTexture("RECOVERY CAFE", "SHAKES  •  ESPRESSO  •  HYDRATION",
+                        new Color(224, 162, 68), 1.76f / 0.28f),
                 new ColorRGBA(0.96f, 0.95f, 0.93f, 1f)));
         csf.setShadowMode(ShadowMode.Off);
         node.attachChild(csf);
@@ -388,14 +390,15 @@ public final class GymFacilityBuilder {
         addBox(room, "PortalHeader", 3.76f, 0.48f, 0.18f, 0f, 2.86f, 6.60f, mats.powderCoatedBlack);
         addBox(room, "PortalBrassLine", 3.64f, 0.03f, 0.20f, 0f, 2.63f, 6.60f, mats.brushedBrassTrim);
 
-        // Illuminated "LOCKER ROOM & CHANGING" sign on both exterior (facing -Z) & interior
+        // Illuminated "LOCKER ROOM & CHANGING" sign cleanly 25mm ahead of PortalBrassLine (aspect-matched, zero z-fighting!)
         Quad signFront = new Quad(2.65f, 0.36f);
         Geometry signGeo = new Geometry("LockerSign_Ext", signFront);
-        signGeo.setLocalTranslation(1.325f, 2.68f, 6.50f);
+        signGeo.setLocalTranslation(1.325f, 2.68f, 6.475f);
         signGeo.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y));
-        signGeo.setMaterial(GymMaterialLibrary.unshadedTex(am,
-                GymTextureGenerator.createZoneSignTexture("LOCKER ROOM", "CHANGING  •  SHOWERS  •  GROOMING", new Color(86, 168, 214)),
-                new ColorRGBA(0.95f, 0.95f, 0.95f, 1f)));
+        signGeo.setMaterial(GymMaterialLibrary.signageFace(am,
+                GymTextureGenerator.createZoneSignTexture("LOCKER ROOM", "CHANGING  •  SHOWERS  •  GROOMING",
+                        new Color(86, 168, 214), 2.65f / 0.36f),
+                new ColorRGBA(0.96f, 0.96f, 0.96f, 1f)));
         signGeo.setShadowMode(ShadowMode.Off);
         room.attachChild(signGeo);
 

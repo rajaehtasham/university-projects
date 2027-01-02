@@ -1,5 +1,6 @@
 package com.irontitan.jme.tasks;
 
+import com.irontitan.jme.ui.ModernUiTheme;
 import com.jme3.asset.AssetManager;
 import com.jme3.scene.Node;
 import com.jme3.texture.Image;
@@ -40,7 +41,7 @@ public final class GymTaskUI {
         this.trackerCard = new Picture("GymTaskTrackerCard");
         this.trackerCard.setWidth(tw);
         this.trackerCard.setHeight(th);
-        this.trackerCard.setPosition(14f, screenH - th - 48f);
+        this.trackerCard.setPosition(16f, screenH - th - 76f);
 
         int bw = 560;
         int bh = 94;
@@ -87,77 +88,56 @@ public final class GymTaskUI {
         int w = 440;
         int h = 148;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        Color teal = new Color(76, 198, 224);
-        g.setColor(new Color(12, 16, 24, 218));
-        g.fillRoundRect(3, 3, w - 6, h - 6, 14, 14);
-        g.setColor(teal);
-        g.setStroke(new BasicStroke(2.4f));
-        g.drawRoundRect(3, 3, w - 6, h - 6, 14, 14);
+        ModernUiTheme.drawGlassCard(g, 3, 3, w - 6, h - 6, 15, ModernUiTheme.ACCENT_CYAN);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 14));
-        g.setColor(teal);
+        g.setFont(ModernUiTheme.displayFont(12.5f, 0.08f));
+        g.setColor(ModernUiTheme.ACCENT_CYAN);
         g.drawString("GYM TASK  •  " + task.getGiverName().toUpperCase(), 16, 25);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 19));
-        g.setColor(Color.WHITE);
-        g.drawString(task.getTitle(), 16, 52);
+        g.setFont(ModernUiTheme.headingFont(18.5f));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
+        g.drawString(task.getTitle(), 16, 51);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 15));
-        g.setColor(new Color(204, 216, 232));
+        g.setFont(ModernUiTheme.bodyFont(14f, false));
+        g.setColor(ModernUiTheme.TEXT_SECONDARY);
         String line = instruction.length() > 54 ? instruction.substring(0, 51) + "..." : instruction;
-        g.drawString(line, 16, 78);
+        g.drawString(line, 16, 76);
 
-        // Progress bar
-        g.setColor(new Color(32, 40, 54));
-        g.fillRoundRect(16, 94, w - 110, 16, 8, 8);
         float frac = total > 0 ? Math.min(1f, done / (float) total) : 0f;
-        int fw = (int) ((w - 110) * frac);
-        if (fw > 4) {
-            g.setColor(new Color(86, 222, 156));
-            g.fillRoundRect(16, 94, fw, 16, 8, 8);
-        }
-        g.setFont(new Font("SansSerif", Font.BOLD, 15));
-        g.setColor(new Color(126, 232, 168));
-        g.drawString(done + " / " + total, w - 82, 108);
+        ModernUiTheme.drawProgressBar(g, 16, 92, w - 106, 15, frac, ModernUiTheme.ACCENT_EMERALD);
+        g.setFont(ModernUiTheme.displayFont(14f, 0.04f));
+        g.setColor(ModernUiTheme.ACCENT_EMERALD);
+        g.drawString(done + " / " + total, w - 78, 105);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        g.setColor(new Color(156, 168, 186));
-        g.drawString("Reward: +$" + task.getRewardCash() + "  +" + task.getRewardXp() + " XP  |  Follow gold ground markers", 16, 134);
+        g.setFont(ModernUiTheme.bodyFont(12f, false));
+        g.setColor(ModernUiTheme.TEXT_MUTED);
+        g.drawString("Reward: +$" + task.getRewardCash() + "  •  +" + task.getRewardXp() + " XP  •  Follow gold markers", 16, 132);
 
         g.dispose();
-        return toTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private Texture2D renderToast(GymTaskType task) {
         int w = 640;
         int h = 108;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        Color green = new Color(92, 226, 148);
-        g.setColor(new Color(12, 18, 24, 234));
-        g.fillRoundRect(4, 4, w - 8, h - 8, 16, 16);
-        g.setColor(green);
-        g.setStroke(new BasicStroke(3f));
-        g.drawRoundRect(4, 4, w - 8, h - 8, 16, 16);
+        ModernUiTheme.drawGlassCard(g, 4, 4, w - 8, h - 8, 16, ModernUiTheme.ACCENT_EMERALD);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 24));
-        g.setColor(green);
-        g.drawString("TASK COMPLETED: " + task.getTitle(), 24, 44);
+        g.setFont(ModernUiTheme.displayFont(22f, 0.05f));
+        g.setColor(ModernUiTheme.ACCENT_EMERALD);
+        g.drawString("TASK COMPLETED: " + task.getTitle().toUpperCase(), 24, 44);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 18));
-        g.setColor(Color.WHITE);
+        g.setFont(ModernUiTheme.bodyFont(17f, false));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
         g.drawString("Earned +$" + task.getRewardCash() + " Cash  •  +" + task.getRewardXp()
-                + " XP  •  +" + task.getRewardRespect() + " Respect!", 24, 80);
+                + " XP  •  +" + task.getRewardRespect() + " Respect!", 24, 79);
 
         g.dispose();
-        return toTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private Texture2D toTexture(BufferedImage img) {

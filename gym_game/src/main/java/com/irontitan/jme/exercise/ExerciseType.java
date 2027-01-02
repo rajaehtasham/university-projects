@@ -11,6 +11,7 @@ public enum ExerciseType {
     BARBELL_DEADLIFT("Conventional Barbell Deadlift", MuscleGroup.BACK, MuscleGroup.LEGS, 7.0, 0.58, 0.30, 18, 3.2f, false),
     DUMBBELL_BICEP_CURL("Dumbbell Bicep Curl", MuscleGroup.ARMS, MuscleGroup.SHOULDERS, 4.0, 0.38, 0.14, 11, 2.0f, false),
     BOXING_BAG("Heavy Bag Boxing", MuscleGroup.COMBAT, MuscleGroup.CARDIO, 5.0, 0.45, 0.25, 15, 2.8f, false),
+    PEC_DECK("Pec Deck Chest Fly", MuscleGroup.CHEST, MuscleGroup.SHOULDERS, 4.5, 0.46, 0.18, 13, 2.8f, false),
     SHOULDER_PRESS("Overhead Shoulder Press", MuscleGroup.SHOULDERS, MuscleGroup.ARMS, 5.0, 0.44, 0.20, 14, 2.3f, false),
     // Phase 5 Cardio Endurance Exercises
     TREADMILL_RUN("Pro Treadmill Run", MuscleGroup.CARDIO, MuscleGroup.LEGS, 2.5, 0.22, 0.10, 8, 2.0f, true),

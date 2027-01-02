@@ -3,6 +3,11 @@ package com.irontitan.jme;
 import com.irontitan.audio.SoundFX;
 import com.irontitan.jme.GymEquipmentRegistry.EquipmentStation;
 import com.irontitan.jme.GymVisualPipeline.QualityLevel;
+import com.irontitan.jme.boxing.BoxingMove;
+import com.irontitan.jme.boxing.BoxingPoseEngine.HitReactionKind;
+import com.irontitan.jme.boxing.BoxingSparringSystem;
+import com.irontitan.jme.boxing.BoxingSparringSystem.SparringPhase;
+import com.irontitan.jme.boxing.BoxingTrainingUI;
 import com.irontitan.jme.cafe.CafeSystem;
 import com.irontitan.jme.challenge.ChallengeManager;
 import com.irontitan.jme.character.CharacterAnimationController.AnimState;
@@ -15,6 +20,11 @@ import com.irontitan.jme.env.GymDetailsBuilder;
 import com.irontitan.jme.env.PlanarMirrorSystem;
 import com.irontitan.jme.exercise.ExerciseInteractionManager;
 import com.irontitan.jme.exercise.ExerciseInteractionManager.StationBinding;
+import com.irontitan.jme.exercise.HeavyBagController;
+import com.irontitan.jme.exercise.PecDeckController;
+import com.irontitan.jme.locker.BodybuildingPose;
+import com.irontitan.jme.locker.LockerRoomPosingSystem;
+import com.irontitan.jme.locker.LockerRoomPosingSystem.PosingPhase;
 import com.irontitan.jme.npc.GymActivitySpot;
 import com.irontitan.jme.npc.NpcConfig;
 import com.irontitan.jme.npc.NpcDebugOverlay;
@@ -22,6 +32,7 @@ import com.irontitan.jme.npc.NpcDialogueUI;
 import com.irontitan.jme.npc.NpcDialogueUI.Phase5DialogueCallbacks;
 import com.irontitan.jme.tasks.GymTaskManager;
 import com.irontitan.jme.tasks.GymTaskType;
+import com.irontitan.jme.ui.ModernHudOverlay;
 import com.irontitan.model.CharacterStats;
 import com.jme3.app.SimpleApplication;
 import com.jme3.font.BitmapText;
@@ -68,13 +79,11 @@ public class IronTitan3DApp extends SimpleApplication {
     public static final float GYM_WIDTH = 36.0f;
     public static final float GYM_DEPTH = 23.2f;
 
-    private BitmapText fpsText;
-    private BitmapText statusText;
-    private BitmapText promptText;
+    private ModernHudOverlay modernHud;
     private boolean fpsVisible = true;
     private float fpsTimer = 0f;
     private int frameCount = 0;
-    private float statusClearTimer = 0f;
+    private int latestMeasuredFps = 60;
     private float warmupTimer = 3.0f;
     private float lowFpsDuration = 0f;
     private boolean loggedInitialFps = false;
@@ -103,6 +112,9 @@ public class IronTitan3DApp extends SimpleApplication {
     private CafeSystem cafeSystem;
     private ChallengeManager challengeManager;
     private GymTaskManager taskManager;
+    private LockerRoomPosingSystem lockerPosingSystem;
+    private BoxingTrainingUI boxingUI;
+    private BoxingSparringSystem sparringSystem;
     private ThirdPersonCameraController cameraController;
     private GymVisualPipeline visualPipeline;
 
@@ -230,11 +242,19 @@ public class IronTitan3DApp extends SimpleApplication {
         taskManager = new GymTaskManager(
                 assetManager, zoneBuilder.getMaterials(), worldSceneNode, guiNode,
                 exerciseManager, npcManager, playerStats, settings.getWidth(), settings.getHeight());
+        // Phase 3 Locker Room Interaction, Realistic Shirt Removal & Bodybuilding Posing
+        lockerPosingSystem = new LockerRoomPosingSystem(
+                assetManager, guiNode, settings.getWidth(), settings.getHeight());
+        // Phase 4 Advanced Heavy Bag Boxing & Championship Ring NPC Sparring
+        boxingUI = new BoxingTrainingUI(assetManager, guiNode, settings.getWidth(), settings.getHeight());
+        sparringSystem = new BoxingSparringSystem(assetManager, boxingUI);
         setupInput();
         setCursorCaptured(true);
         if (verifyMode != null) {
             planVerification(verifyMode);
         }
+        // Reclaim temporary startup BufferedImage/baking buffers cleanly before Frame 1 OpenGL shader/texture upload
+        System.gc();
     }
 
     @Override
@@ -246,11 +266,15 @@ public class IronTitan3DApp extends SimpleApplication {
         boolean inCafeMenu = cafeSystem != null && cafeSystem.isMenuOpen();
         boolean inCafeSeat = cafeSystem != null && cafeSystem.isSeated();
         boolean inChallengeMenu = challengeManager != null && challengeManager.isMenuOpen();
+        boolean inLockerMenu = lockerPosingSystem != null && lockerPosingSystem.isLockerMenuOpen();
+        boolean inLockerPosing = lockerPosingSystem != null && lockerPosingSystem.isPosingActive();
+        boolean inRingMenu = sparringSystem != null && sparringSystem.isRingMenuOpen();
+        boolean inSparring = sparringSystem != null && sparringSystem.isSparringActive();
         boolean wipingBench = taskManager != null && taskManager.isWipingBench();
         boolean exercising = exerciseManager.isActive();
-        boolean modalOpen = inDialogue || inCafeMenu || inChallengeMenu;
+        boolean modalOpen = inDialogue || inCafeMenu || inChallengeMenu || inLockerMenu || inRingMenu;
 
-        if (!inCinematic && !exercising && !modalOpen && !inCafeSeat && !wipingBench) {
+        if (!inCinematic && !exercising && !modalOpen && !inCafeSeat && !wipingBench && !inLockerPosing && !inSparring) {
             playerController.update(
                     dt,
                     moveFwd, moveBack, moveLeft, moveRight,
@@ -260,6 +284,21 @@ public class IronTitan3DApp extends SimpleApplication {
                     collisionWorld
             );
             updateFootstepAudio();
+        } else {
+            playerController.resetMotion();
+        }
+
+        // Feed live WASD boxing footwork to active Heavy Bag or Ring Sparring!
+        float footFwd = (moveFwd ? 1f : 0f) - (moveBack ? 1f : 0f);
+        float footStrafe = (moveRight ? 1f : 0f) - (moveLeft ? 1f : 0f);
+        if (exerciseManager.isBoxingBagActive()) {
+            HeavyBagController bag = exerciseManager.getActiveHeavyBagController();
+            if (bag != null) {
+                bag.setFootworkInput(footFwd, footStrafe);
+            }
+        }
+        if (inSparring && sparringSystem != null) {
+            sparringSystem.setPlayerFootwork(footFwd, footStrafe);
         }
 
         if (inCinematic) {
@@ -269,6 +308,13 @@ public class IronTitan3DApp extends SimpleApplication {
             String repMsg = exerciseManager.update(dt, playerController, playerModel);
             if (repMsg != null) {
                 setStatus(repMsg);
+            }
+            if (boxingUI != null) {
+                if (exerciseManager.isBoxingBagActive()) {
+                    boxingUI.updateBagHud(exerciseManager.getActiveHeavyBagController());
+                } else {
+                    boxingUI.hideBagHud();
+                }
             }
             if (cafeSystem != null) {
                 String cafeMsg = cafeSystem.update(dt, playerController, playerModel, playerStats);
@@ -288,26 +334,59 @@ public class IronTitan3DApp extends SimpleApplication {
                     setStatus(taskMsg);
                 }
             }
-            if (verifyMode == null) {
+            if (lockerPosingSystem != null) {
+                String lockerMsg = lockerPosingSystem.update(
+                        dt, playerController, playerModel, cam, collisionWorld,
+                        moveLeft, moveRight, verifyMode == null);
+                if (lockerMsg != null) {
+                    setStatus(lockerMsg);
+                }
+                inLockerMenu = lockerPosingSystem.isLockerMenuOpen();
+                inLockerPosing = lockerPosingSystem.isPosingActive();
+            }
+            if (sparringSystem != null) {
+                String sparMsg = sparringSystem.update(
+                        dt, playerController, playerModel, npcManager, playerStats,
+                        cam, collisionWorld, verifyMode == null);
+                if (sparMsg != null) {
+                    setStatus(sparMsg);
+                }
+                inRingMenu = sparringSystem.isRingMenuOpen();
+                inSparring = sparringSystem.isSparringActive();
+            }
+            modalOpen = inDialogue || inCafeMenu || inChallengeMenu || inLockerMenu || inRingMenu;
+            if (verifyMode == null && !inLockerPosing && !inSparring) {
                 cameraController.update(cam, playerController.getPosition(), collisionWorld, dt);
             }
         }
 
-        if (promptText != null) {
+        if (modernHud != null) {
+            String activePrompt;
             if (inCinematic || modalOpen) {
-                promptText.setText("");
+                activePrompt = "";
+            } else if (inSparring) {
+                activePrompt = sparringSystem.getPromptHint(playerController.getPosition());
+            } else if (inLockerPosing) {
+                activePrompt = lockerPosingSystem.getPromptHint(playerController.getPosition());
             } else if (exercising) {
-                promptText.setText(exerciseManager.getPromptHint(playerController.getPosition()));
+                activePrompt = exerciseManager.getPromptHint(playerController.getPosition());
             } else if (inCafeSeat) {
-                promptText.setText(cafeSystem.getPromptHint(playerController.getPosition()));
+                activePrompt = cafeSystem.getPromptHint(playerController.getPosition());
             } else {
-                promptText.setText(computeInteractionPrompt(playerController.getPosition()));
+                activePrompt = computeInteractionPrompt(playerController.getPosition());
             }
+            modernHud.setPromptText(activePrompt);
+            modernHud.update(dt);
         }
 
-        playerModel.updateVisual(playerController, cameraController.isFirstPerson(),
-                exercising || inCinematic || inCafeSeat, dt);
-        npcManager.update(dt, collisionWorld, playerController.getPosition(), exercising, exerciseManager.getActiveStationName());
+        boolean effectiveFirstPerson = cameraController.isFirstPerson() && !inLockerPosing && !inSparring;
+        playerModel.updateVisual(playerController, effectiveFirstPerson,
+                exercising || inCinematic || inCafeSeat || inLockerPosing || inSparring, dt);
+        if (lockerPosingSystem != null) {
+            lockerPosingSystem.syncClothToRenderedHands(playerModel);
+        }
+        npcManager.update(dt, collisionWorld, playerController.getPosition(),
+                exercising, exerciseManager.getActiveStationName(), cam);
 
         // Animate commercial glass entrance doors smoothly as NPCs enter & exit
         if (zoneBuilder != null) {
@@ -348,13 +427,6 @@ public class IronTitan3DApp extends SimpleApplication {
             mirrorSystem.update(cam);
         }
 
-        if (statusClearTimer > 0f) {
-            statusClearTimer -= dt;
-            if (statusClearTimer <= 0f && statusText != null) {
-                statusText.setText("");
-            }
-        }
-
         if (warmupTimer > 0f) {
             warmupTimer -= dt;
         }
@@ -363,19 +435,17 @@ public class IronTitan3DApp extends SimpleApplication {
         fpsTimer += tpf;
         if (fpsTimer >= 0.25f) {
             int fps = Math.round(frameCount / fpsTimer);
+            latestMeasuredFps = fps;
             if (!loggedInitialFps && warmupTimer <= 0f) {
                 loggedInitialFps = true;
                 System.out.println("INFO: Measured FPS: " + fps);
             }
-            if (fpsVisible && fpsText != null) {
+            if (modernHud != null) {
                 int energyPct = (int) Math.round(playerStats.getEnergy());
+                int maxEnergy = (int) Math.round(playerStats.getMaxEnergy());
                 String zoneTag = GymCollisionWorld.isOutdoors(playerController.getPosition().z) ? "Outdoor Park" : "Indoor Gym";
-                fpsText.setText("FPS: " + fps
-                        + " | Quality [F4]: " + visualPipeline.getQualityLevel().getLabel()
-                        + " | Cash: $" + playerStats.getCash()
-                        + " | Energy: " + energyPct
-                        + " | Lv " + playerStats.getLevel()
-                        + " | " + zoneTag);
+                modernHud.updateTopStats(fps, visualPipeline.getQualityLevel().getLabel(),
+                        playerStats.getCash(), energyPct, maxEnergy, playerStats.getLevel(), zoneTag);
             }
             if (verifyMode == null && warmupTimer <= 0f
                     && visualPipeline.getQualityLevel() == QualityLevel.HIGH && fps < 28) {
@@ -412,50 +482,16 @@ public class IronTitan3DApp extends SimpleApplication {
     }
 
     private void setupHud() {
-        guiFont = assetManager.loadFont("Interface/Fonts/Default.fnt");
-
-        // Sleek translucent dark pills guarantee 100% readable HUD typography against any bright sky/floor
-        Material hudPillMat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
-        hudPillMat.setColor("Color", new ColorRGBA(0.04f, 0.05f, 0.07f, 0.62f));
-        hudPillMat.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-
-        Geometry topPill = new Geometry("HudTopBacking", new Quad(680f, 28f));
-        topPill.setMaterial(hudPillMat);
-        topPill.setLocalTranslation(6f, settings.getHeight() - 34f, -1f);
-        guiNode.attachChild(topPill);
-
-        Geometry botPill = new Geometry("HudBottomBacking", new Quad(940f, 56f));
-        botPill.setMaterial(hudPillMat);
-        botPill.setLocalTranslation(6f, 6f, -1f);
-        guiNode.attachChild(botPill);
-
-        fpsText = new BitmapText(guiFont);
-        fpsText.setSize(guiFont.getCharSet().getRenderedSize());
-        fpsText.setColor(new ColorRGBA(0.55f, 0.96f, 0.64f, 1f));
-        fpsText.setText("FPS: --");
-        fpsText.setLocalTranslation(14f, settings.getHeight() - 12f, 0f);
-        guiNode.attachChild(fpsText);
-
-        statusText = new BitmapText(guiFont);
-        statusText.setSize(guiFont.getCharSet().getRenderedSize());
-        statusText.setColor(new ColorRGBA(0.98f, 0.88f, 0.44f, 1f));
-        statusText.setText("WASD Move | E Interact/Cafe/Workout | C Challenges | R Drink | V View | F4 Quality | F6 Debug | Esc Cursor");
-        statusText.setLocalTranslation(14f, 28f, 0f);
-        guiNode.attachChild(statusText);
-        statusClearTimer = 5.0f;
-
-        promptText = new BitmapText(guiFont);
-        promptText.setSize(guiFont.getCharSet().getRenderedSize());
-        promptText.setColor(new ColorRGBA(0.48f, 0.92f, 1.0f, 1f));
-        promptText.setText("");
-        promptText.setLocalTranslation(14f, 54f, 0f);
-        guiNode.attachChild(promptText);
+        modernHud = new ModernHudOverlay(assetManager, guiNode, settings.getWidth(), settings.getHeight());
+        modernHud.updateTopStats(60, visualPipeline.getQualityLevel().getLabel(),
+                playerStats.getCash(), (int) Math.round(playerStats.getEnergy()),
+                (int) Math.round(playerStats.getMaxEnergy()), playerStats.getLevel(), "Indoor Gym");
+        modernHud.showStatusToast("WASD Move  •  [E] Interact / Workout / Locker Mirror  •  [C] Challenges  •  [F4] Quality", 4.5f);
     }
 
     private void setStatus(String msg) {
-        if (statusText != null) {
-            statusText.setText(msg);
-            statusClearTimer = 2.5f;
+        if (modernHud != null) {
+            modernHud.showStatusToast(msg, 2.8f);
         }
     }
 
@@ -488,7 +524,12 @@ public class IronTitan3DApp extends SimpleApplication {
         inputManager.addMapping("Choice4", new KeyTrigger(KeyInput.KEY_4));
         inputManager.addMapping("Choice5", new KeyTrigger(KeyInput.KEY_5));
         inputManager.addMapping("Choice6", new KeyTrigger(KeyInput.KEY_6));
+        inputManager.addMapping("Choice7", new KeyTrigger(KeyInput.KEY_7));
+        inputManager.addMapping("Choice8", new KeyTrigger(KeyInput.KEY_8));
+        inputManager.addMapping("Choice9", new KeyTrigger(KeyInput.KEY_9));
+        inputManager.addMapping("Choice0", new KeyTrigger(KeyInput.KEY_0));
         inputManager.addMapping("DrinkSip", new KeyTrigger(KeyInput.KEY_R));
+        inputManager.addMapping("PosePrev", new KeyTrigger(KeyInput.KEY_Q));
         inputManager.addMapping("OpenChallenges", new KeyTrigger(KeyInput.KEY_C));
         inputManager.addMapping("CycleCategory", new KeyTrigger(KeyInput.KEY_TAB));
 
@@ -515,21 +556,42 @@ public class IronTitan3DApp extends SimpleApplication {
                 case "MoveRight" -> moveRight = isPressed;
                 case "Sprint" -> sprintHeld = isPressed;
                 case "Dash" -> {
-                    if (isPressed && !isPlayerActivityLocked()) {
+                    if (isPressed && sparringSystem != null && sparringSystem.getPhase() == SparringPhase.SPARRING) {
+                        sparringSystem.triggerPlayerSlip();
+                    } else if (isPressed && !isPlayerActivityLocked()) {
                         if (playerController.triggerDash(moveFwd, moveBack, moveLeft, moveRight, cameraController.getYaw())) {
                             SoundFX.playDash();
                         }
                     }
                 }
                 case "ToggleView" -> {
-                    if (isPressed && !isAnyModalOpen()) {
+                    if (isPressed && lockerPosingSystem != null && lockerPosingSystem.getPhase() == PosingPhase.POSING) {
+                        String msg = lockerPosingSystem.cycleMirrorCameraPreset();
+                        if (msg != null) setStatus(msg);
+                    } else if (isPressed && !isAnyModalOpen()
+                            && !(lockerPosingSystem != null && lockerPosingSystem.isPosingActive())
+                            && !(sparringSystem != null && sparringSystem.isSparringActive())) {
                         cameraController.toggleFirstPerson();
                         setStatus(cameraController.isFirstPerson() ? "First-Person View (V)" : "Third-Person View (V)");
                     }
                 }
                 case "ToggleCursor" -> {
                     if (isPressed) {
-                        if (dialogueUI.isOpen()) {
+                        if (lockerPosingSystem != null && lockerPosingSystem.isChangingClothes()) {
+                            // Never interrupt an in-progress shirt removal/restore transition
+                        } else if (sparringSystem != null && sparringSystem.isRingMenuOpen()) {
+                            sparringSystem.closeRingMenu();
+                            setStatus("Left Boxing Ring menu.");
+                        } else if (sparringSystem != null && sparringSystem.isSparringActive()) {
+                            String msg = sparringSystem.requestEndSparring();
+                            if (msg != null) setStatus(msg);
+                        } else if (lockerPosingSystem != null && lockerPosingSystem.isLockerMenuOpen()) {
+                            lockerPosingSystem.closeLockerMenu();
+                            setStatus("Closed Locker Room Menu.");
+                        } else if (lockerPosingSystem != null && lockerPosingSystem.getPhase() == PosingPhase.POSING) {
+                            String msg = lockerPosingSystem.startPutShirtBackOn(playerController, playerModel);
+                            if (msg != null) setStatus(msg);
+                        } else if (dialogueUI.isOpen()) {
                             dialogueUI.closeDialogue(npcManager);
                             setStatus("Ended conversation.");
                         } else if (cafeSystem != null && cafeSystem.isMenuOpen()) {
@@ -553,10 +615,8 @@ public class IronTitan3DApp extends SimpleApplication {
                 case "ToggleFps" -> {
                     if (isPressed) {
                         fpsVisible = !fpsVisible;
-                        if (fpsVisible) {
-                            guiNode.attachChild(fpsText);
-                        } else {
-                            fpsText.removeFromParent();
+                        if (modernHud != null) {
+                            modernHud.setTopHudVisible(fpsVisible);
                         }
                     }
                 }
@@ -579,8 +639,18 @@ public class IronTitan3DApp extends SimpleApplication {
                 case "Choice4" -> handleMenuChoiceKey(isPressed, 4);
                 case "Choice5" -> handleMenuChoiceKey(isPressed, 5);
                 case "Choice6" -> handleMenuChoiceKey(isPressed, 6);
+                case "Choice7" -> handleMenuChoiceKey(isPressed, 7);
+                case "Choice8" -> handleMenuChoiceKey(isPressed, 8);
+                case "Choice9" -> handleMenuChoiceKey(isPressed, 9);
+                case "Choice0" -> handleMenuChoiceKey(isPressed, 0);
                 case "DrinkSip" -> {
-                    if (isPressed && cafeSystem != null && !isAnyModalOpen() && !exerciseManager.isActive() && !rejectionCinematic.isActive()) {
+                    if (isPressed && lockerPosingSystem != null && lockerPosingSystem.getPhase() == PosingPhase.POSING) {
+                        String msg = lockerPosingSystem.cyclePose(true);
+                        if (msg != null) setStatus(msg);
+                    } else if (isPressed && sparringSystem != null && sparringSystem.getPhase() == SparringPhase.SPARRING) {
+                        String msg = sparringSystem.resetRingPositions(playerController, playerModel);
+                        if (msg != null) setStatus(msg);
+                    } else if (isPressed && cafeSystem != null && !isPlayerActivityLocked()) {
                         String msg = cafeSystem.triggerSip(playerModel, playerStats);
                         if (msg != null) {
                             setStatus(msg);
@@ -589,13 +659,22 @@ public class IronTitan3DApp extends SimpleApplication {
                         }
                     }
                 }
+                case "PosePrev" -> {
+                    if (isPressed && lockerPosingSystem != null && lockerPosingSystem.getPhase() == PosingPhase.POSING) {
+                        String msg = lockerPosingSystem.cyclePose(false);
+                        if (msg != null) setStatus(msg);
+                    }
+                }
                 case "OpenChallenges" -> {
                     if (isPressed && challengeManager != null && !isPlayerActivityLocked()) {
                         challengeManager.openMenu(null);
                     }
                 }
                 case "CycleCategory" -> {
-                    if (isPressed && challengeManager != null && challengeManager.isMenuOpen()) {
+                    if (isPressed && lockerPosingSystem != null && lockerPosingSystem.getPhase() == PosingPhase.POSING) {
+                        String msg = lockerPosingSystem.togglePosePage();
+                        if (msg != null) setStatus(msg);
+                    } else if (isPressed && challengeManager != null && challengeManager.isMenuOpen()) {
                         challengeManager.cycleCategory();
                     }
                 }
@@ -614,7 +693,9 @@ public class IronTitan3DApp extends SimpleApplication {
                 case "Talk" -> {
                     if (isPressed && !exerciseManager.isActive() && !rejectionCinematic.isActive()
                             && !(cafeSystem != null && cafeSystem.isBusy())
-                            && !(challengeManager != null && challengeManager.isMenuOpen())) {
+                            && !(challengeManager != null && challengeManager.isMenuOpen())
+                            && !(lockerPosingSystem != null && lockerPosingSystem.isAnyActive())
+                            && !(sparringSystem != null && sparringSystem.isAnyActive())) {
                         if (dialogueUI.isOpen()) {
                             dialogueUI.closeDialogue(npcManager);
                         } else {
@@ -628,31 +709,57 @@ public class IronTitan3DApp extends SimpleApplication {
                     }
                 }
                 case "FightLight" -> {
-                    if (isPressed && !isPlayerActivityLocked()) {
-                        playerModel.triggerAction(AnimState.PUNCHING, 0.55f);
-                        SoundFX.playPunch();
-                        setStatus("[J] Light Punch!");
+                    if (isPressed) {
+                        if (sparringSystem != null && sparringSystem.getPhase() == SparringPhase.SPARRING) {
+                            sparringSystem.triggerPlayerPunch(BoxingMove.JAB);
+                        } else if (exerciseManager.isBoxingBagActive()) {
+                            HeavyBagController bag = exerciseManager.getActiveHeavyBagController();
+                            if (bag != null) bag.triggerPunch(BoxingMove.JAB);
+                        } else if (!isPlayerActivityLocked()) {
+                            playerModel.triggerAction(AnimState.PUNCHING, 0.55f);
+                            SoundFX.playPunch();
+                            setStatus("[J] Light Punch!");
+                        }
                     }
                 }
                 case "FightHeavy" -> {
-                    if (isPressed && !isPlayerActivityLocked()) {
-                        playerModel.triggerAction(AnimState.KICKING, 0.65f);
-                        SoundFX.playHeavyHit();
-                        setStatus("[K] Heavy Kick!");
+                    if (isPressed) {
+                        if (sparringSystem != null && sparringSystem.getPhase() == SparringPhase.SPARRING) {
+                            sparringSystem.triggerPlayerPunch(BoxingMove.CROSS);
+                        } else if (exerciseManager.isBoxingBagActive()) {
+                            HeavyBagController bag = exerciseManager.getActiveHeavyBagController();
+                            if (bag != null) bag.triggerPunch(BoxingMove.CROSS);
+                        } else if (!isPlayerActivityLocked()) {
+                            playerModel.triggerAction(AnimState.KICKING, 0.65f);
+                            SoundFX.playHeavyHit();
+                            setStatus("[K] Heavy Kick!");
+                        }
                     }
                 }
                 case "FightBlock" -> {
-                    if (isPressed && !isPlayerActivityLocked()) {
+                    if (sparringSystem != null && sparringSystem.getPhase() == SparringPhase.SPARRING) {
+                        sparringSystem.setPlayerBlockHeld(isPressed);
+                    } else if (exerciseManager.isBoxingBagActive()) {
+                        HeavyBagController bag = exerciseManager.getActiveHeavyBagController();
+                        if (bag != null) bag.setBlockHeld(isPressed);
+                    } else if (isPressed && !isPlayerActivityLocked()) {
                         playerModel.triggerAction(AnimState.BLOCKING, 0.8f);
                         SoundFX.playBlock();
                         setStatus("[L] Guard Block!");
                     }
                 }
                 case "FightSpecial" -> {
-                    if (isPressed && !isPlayerActivityLocked()) {
-                        playerModel.triggerAction(AnimState.SHOULDER_PRESS, 1.0f);
-                        SoundFX.playPlateClang();
-                        setStatus("[U] Special Move!");
+                    if (isPressed) {
+                        if (sparringSystem != null && sparringSystem.getPhase() == SparringPhase.SPARRING) {
+                            sparringSystem.triggerPlayerPunch(BoxingMove.LEFT_HOOK);
+                        } else if (exerciseManager.isBoxingBagActive()) {
+                            HeavyBagController bag = exerciseManager.getActiveHeavyBagController();
+                            if (bag != null) bag.triggerPunch(BoxingMove.LEFT_HOOK);
+                        } else if (!isPlayerActivityLocked()) {
+                            playerModel.triggerAction(AnimState.SHOULDER_PRESS, 1.0f);
+                            SoundFX.playPlateClang();
+                            setStatus("[U] Special Move!");
+                        }
                     }
                 }
                 case "ToggleSound" -> {
@@ -671,12 +778,23 @@ public class IronTitan3DApp extends SimpleApplication {
         }, "MoveFwd", "MoveBack", "MoveLeft", "MoveRight", "Sprint", "Dash",
                 "ToggleView", "ToggleCursor", "ToggleFps", "ToggleQuality", "ToggleNpcDebug",
                 "Choice1", "Choice2", "Choice3", "Choice4", "Choice5", "Choice6",
-                "DrinkSip", "OpenChallenges", "CycleCategory",
+                "Choice7", "Choice8", "Choice9", "Choice0",
+                "DrinkSip", "PosePrev", "OpenChallenges", "CycleCategory",
                 "UseEquipment", "Flex", "Talk", "FightLight", "FightHeavy",
                 "FightBlock", "FightSpecial", "ToggleSound", "ToggleGuide");
 
         inputManager.addListener((AnalogListener) (name, value, tpf) -> {
             if (!cursorCaptured || isAnyModalOpen()) {
+                return;
+            }
+            if (lockerPosingSystem != null && lockerPosingSystem.isPosingActive()) {
+                switch (name) {
+                    case "LookLeft" -> lockerPosingSystem.onCameraOrbitMouse(-value, 0f);
+                    case "LookRight" -> lockerPosingSystem.onCameraOrbitMouse(value, 0f);
+                    case "LookUp" -> lockerPosingSystem.onCameraOrbitMouse(0f, -value);
+                    case "LookDown" -> lockerPosingSystem.onCameraOrbitMouse(0f, value);
+                    default -> {}
+                }
                 return;
             }
             switch (name) {
@@ -692,7 +810,9 @@ public class IronTitan3DApp extends SimpleApplication {
     private boolean isAnyModalOpen() {
         return (dialogueUI != null && dialogueUI.isOpen())
                 || (cafeSystem != null && cafeSystem.isMenuOpen())
-                || (challengeManager != null && challengeManager.isMenuOpen());
+                || (challengeManager != null && challengeManager.isMenuOpen())
+                || (lockerPosingSystem != null && lockerPosingSystem.isLockerMenuOpen())
+                || (sparringSystem != null && sparringSystem.isRingMenuOpen());
     }
 
     private boolean isPlayerActivityLocked() {
@@ -700,11 +820,62 @@ public class IronTitan3DApp extends SimpleApplication {
                 || exerciseManager.isActive()
                 || rejectionCinematic.isActive()
                 || (cafeSystem != null && cafeSystem.isSeated())
-                || (taskManager != null && taskManager.isWipingBench());
+                || (taskManager != null && taskManager.isWipingBench())
+                || (lockerPosingSystem != null && lockerPosingSystem.isAnyActive())
+                || (sparringSystem != null && sparringSystem.isAnyActive());
     }
 
     private void handleMenuChoiceKey(boolean isPressed, int choiceNum) {
         if (!isPressed) {
+            return;
+        }
+        if (sparringSystem != null && sparringSystem.isRingMenuOpen()) {
+            if (cafeSystem != null && cafeSystem.isHoldingDrink()) {
+                cafeSystem.clearDrinkProp();
+            }
+            String msg = sparringSystem.handleRingMenuChoice(choiceNum, playerController, playerModel, npcManager);
+            if (msg != null) {
+                setStatus(msg);
+            }
+            return;
+        }
+        if (sparringSystem != null && sparringSystem.getPhase() == SparringPhase.SPARRING) {
+            BoxingMove m = switch (choiceNum) {
+                case 1 -> BoxingMove.JAB;
+                case 2 -> BoxingMove.CROSS;
+                case 3 -> BoxingMove.LEFT_HOOK;
+                case 4 -> BoxingMove.RIGHT_HOOK;
+                case 5 -> BoxingMove.UPPERCUT;
+                default -> null;
+            };
+            if (m != null) {
+                sparringSystem.triggerPlayerPunch(m);
+            }
+            return;
+        }
+        if (exerciseManager.isBoxingBagActive()) {
+            HeavyBagController bag = exerciseManager.getActiveHeavyBagController();
+            BoxingMove m = switch (choiceNum) {
+                case 1 -> BoxingMove.JAB;
+                case 2 -> BoxingMove.CROSS;
+                case 3 -> BoxingMove.LEFT_HOOK;
+                case 4 -> BoxingMove.RIGHT_HOOK;
+                case 5 -> BoxingMove.UPPERCUT;
+                default -> null;
+            };
+            if (bag != null && m != null) {
+                bag.triggerPunch(m);
+            }
+            return;
+        }
+        if (lockerPosingSystem != null && lockerPosingSystem.isAnyActive()) {
+            if (lockerPosingSystem.isLockerMenuOpen() && choiceNum == 1 && cafeSystem != null && cafeSystem.isHoldingDrink()) {
+                cafeSystem.clearDrinkProp();
+            }
+            String msg = lockerPosingSystem.handleChoiceKey(choiceNum, playerController, playerModel, playerStats);
+            if (msg != null) {
+                setStatus(msg);
+            }
             return;
         }
         if (dialogueUI.isOpen()) {
@@ -735,6 +906,19 @@ public class IronTitan3DApp extends SimpleApplication {
                 public void onOpenCafeMenu() {
                     if (cafeSystem != null) {
                         cafeSystem.openMenu(playerController, playerStats);
+                    }
+                }
+
+                @Override
+                public void onStartSparring(NpcAgent boxerNpc) {
+                    if (sparringSystem != null && boxerNpc != null) {
+                        if (cafeSystem != null && cafeSystem.isHoldingDrink()) {
+                            cafeSystem.clearDrinkProp();
+                        }
+                        String msg = sparringSystem.startSparring(boxerNpc, playerController, playerModel, npcManager);
+                        if (msg != null) {
+                            setStatus(msg);
+                        }
                     }
                 }
             });
@@ -821,6 +1005,15 @@ public class IronTitan3DApp extends SimpleApplication {
             return challengeManager.getPromptHint(playerPos);
         }
 
+        // 3b. Dedicated Locker Room Interaction Area (Bodybuilding Posing / Freshen Up / Outfit)
+        //     Yields cleanly if standing right next to a locker-room NPC (< 1.80m) so NPC dialogue still works!
+        if (lockerPosingSystem != null && LockerRoomPosingSystem.isInsideLockerRoom(playerPos)) {
+            NpcAgent closeLockerNpc = npcManager.findNearestNpc(playerPos, 1.80f);
+            if (closeLockerNpc == null) {
+                return lockerPosingSystem.getPromptHint(playerPos);
+            }
+        }
+
         // 4. Interactive Exercise Station (Indoor & Outdoor Street Workout!) — checks NPC occupancy cleanly
         StationBinding exStation = exerciseManager.findNearestStationPublic(playerPos);
         if (exStation != null) {
@@ -855,6 +1048,11 @@ public class IronTitan3DApp extends SimpleApplication {
             return exHint;
         }
 
+        // Championship Boxing Ring "Start Sparring" prompt when standing ringside!
+        if (sparringSystem != null && BoxingSparringSystem.isNearBoxingRing(playerPos)) {
+            return sparringSystem.getPromptHint(playerPos);
+        }
+
         EquipmentStation regStation = equipmentRegistry.findNearest(playerPos);
         if (regStation != null) {
             return "Press [E] to Use " + regStation.getName();
@@ -864,6 +1062,31 @@ public class IronTitan3DApp extends SimpleApplication {
 
     private void handleUniversalInteract() {
         if (rejectionCinematic.isActive() || (taskManager != null && taskManager.isWipingBench())) {
+            return;
+        }
+        if (lockerPosingSystem != null && lockerPosingSystem.isChangingClothes()) {
+            return;
+        }
+        if (lockerPosingSystem != null && lockerPosingSystem.isLockerMenuOpen()) {
+            setStatus("Press [1-3] to select a Locker Room option, or [Esc] to close.");
+            return;
+        }
+        if (lockerPosingSystem != null && lockerPosingSystem.getPhase() == PosingPhase.POSING) {
+            String msg = lockerPosingSystem.startPutShirtBackOn(playerController, playerModel);
+            if (msg != null) {
+                setStatus(msg);
+            }
+            return;
+        }
+        if (sparringSystem != null && sparringSystem.isRingMenuOpen()) {
+            setStatus("Press [1-4] to choose a sparring opponent, or [Esc] to leave ringside.");
+            return;
+        }
+        if (sparringSystem != null && sparringSystem.isSparringActive()) {
+            String msg = sparringSystem.requestEndSparring();
+            if (msg != null) {
+                setStatus(msg);
+            }
             return;
         }
         if (dialogueUI.isOpen()) {
@@ -942,6 +1165,15 @@ public class IronTitan3DApp extends SimpleApplication {
             return;
         }
 
+        // 3b. Dedicated Locker Room Interaction Area (Bodybuilding Posing / Freshen Up / Outfit)
+        if (lockerPosingSystem != null && LockerRoomPosingSystem.isInsideLockerRoom(playerPos)) {
+            NpcAgent closeLockerNpc = npcManager.findNearestNpc(playerPos, 1.80f);
+            if (closeLockerNpc == null) {
+                lockerPosingSystem.openLockerMenu(playerPos, playerStats, playerModel);
+                return;
+            }
+        }
+
         // 4. Interactive Exercise Station occupancy check
         StationBinding exStation = exerciseManager.findNearestStationPublic(playerPos);
         if (exStation != null) {
@@ -972,6 +1204,13 @@ public class IronTitan3DApp extends SimpleApplication {
         String msg = exerciseManager.handleInteract(playerController, playerModel);
         if (msg != null) {
             setStatus(msg);
+        } else if (sparringSystem != null && BoxingSparringSystem.isNearBoxingRing(playerPos)) {
+            if (cafeSystem != null && cafeSystem.isHoldingDrink()) {
+                cafeSystem.clearDrinkProp();
+            }
+            if (!sparringSystem.openRingMenu(npcManager)) {
+                setStatus("No sparring partners currently available.");
+            }
         } else {
             EquipmentStation station = equipmentRegistry.findNearest(playerPos);
             if (station != null) {
@@ -1427,6 +1666,568 @@ public class IronTitan3DApp extends SimpleApplication {
                     cam.lookAt(look, Vector3f.UNIT_Y);
                 });
             }
+            case "grips" -> {
+                // Phase 2 Visual Verification Suite: Close-ups of ALL 4 Hand Grip & Interaction Fixes!
+                // A. Bench Press Bar Grip: Lockout close-up, Mid/Chest Bottom close-up, & Side angle
+                float bx = GymZoneBuilder.toWorldX(130);
+                float bz = GymZoneBuilder.toWorldZ(140);
+                addShot(null, 2, () -> {
+                    playerController.getPosition().set(bx - 0.85f, 0f, bz + 0.35f);
+                    exerciseManager.startStationDirectly("Bench_1", playerController, playerModel);
+                });
+                // Capture right after READY unrack -> lockout hands close-up
+                addShot("p2_fix_01_bench_lockout_closeup", 118, () -> {
+                    cam.setLocation(new Vector3f(bx + 1.05f, 1.48f, bz + 0.55f));
+                    cam.lookAt(new Vector3f(bx, 0.96f, bz - 0.22f), Vector3f.UNIT_Y);
+                });
+                // Capture at bottom chest pause (~0.45 of 2.6s rep) -> hands & elbows close-up!
+                addShot("p2_fix_02_bench_bottom_closeup", 72, () -> {
+                    cam.setLocation(new Vector3f(bx - 1.05f, 1.38f, bz + 0.65f));
+                    cam.lookAt(new Vector3f(bx, 0.78f, bz - 0.16f), Vector3f.UNIT_Y);
+                });
+                // Wide 3/4 bench press angle verifying symmetry & bar alignment
+                addShot("p2_fix_03_bench_3quarter", 55, () -> {
+                    cam.setLocation(new Vector3f(bx + 2.05f, 1.65f, bz + 1.85f));
+                    cam.lookAt(new Vector3f(bx, 0.86f, bz - 0.18f), Vector3f.UNIT_Y);
+                });
+                addShot(null, 2, () -> exerciseManager.forceResetIdle(playerController, playerModel));
+
+                // B. Coach Maya Diary Holding Close-Up (front 3/4 & hand close-up!)
+                NpcAgent maya = npcById("coach_maya");
+                if (maya != null) {
+                    addShot("p2_fix_04_maya_diary_front", 18, () -> {
+                        // Position player slightly ahead so Maya can naturally look at diary / glance
+                        playerController.getPosition().set(maya.getPosition().x + 2.5f, 0f, maya.getPosition().z + 4.5f);
+                        orbit(maya.getPosition(), maya.getFacingYaw(), 0.32f, 1.45f, 1.34f, 1.18f);
+                    });
+                    addShot("p2_fix_05_maya_diary_hand_closeup", 8, () -> {
+                        orbit(maya.getPosition(), maya.getFacingYaw(), -0.35f, 0.92f, 1.24f, 1.14f);
+                    });
+                }
+
+                // C. Shaker Bottle Holding & 4-Stage Drinking Sequence (Seated + Standing [R]!)
+                addShot(null, 2, () -> {
+                    cafeSystem.equipDrinkInHand(com.irontitan.jme.cafe.CafeDrinkType.PROTEIN_SHAKE, playerModel);
+                    // Pick the first guaranteed unoccupied Cafe seat so seated drinking runs reliably
+                    GymActivitySpot chair = null;
+                    for (String sid : new String[]{"CafeTable_1_ChairW", "CafeTable_1_ChairE", "CafeTable_2_ChairW", "CafeTable_2_ChairE", "CafeTable_3_ChairW", "CafeTable_3_ChairE"}) {
+                        GymActivitySpot cand = npcManager.getReservations().getSpot(sid);
+                        if (cand != null && !npcManager.getReservations().isOccupiedByOther(sid, com.irontitan.jme.npc.EquipmentReservationManager.PLAYER_ID)) {
+                            chair = cand;
+                            break;
+                        }
+                    }
+                    if (chair != null) {
+                        playerController.getPosition().set(chair.getApproachPos().x, 0f, chair.getApproachPos().z);
+                        cafeSystem.sitAtSeat(chair, playerController, playerModel);
+                    }
+                });
+                // Stage 1 -> 2: Seated holding & starting raise (front 3/4 view of player face & right hand!)
+                addShot("p2_fix_06_shaker_seated_hold", 12, () -> {
+                    Vector3f p = playerModel.getNode().getLocalTranslation();
+                    float yaw = playerModel.getNode().getLocalRotation().toAngles(null)[1];
+                    orbit(p, yaw, -0.42f, 1.32f, 1.16f, 0.98f);
+                });
+                // Stage 3: Peak seated drinking sip at mouth (~1.1s into 2.6s sip -> spout cleanly at lips!)
+                addShot("p2_fix_07_shaker_seated_drinking", 24, () -> {
+                    Vector3f p = playerModel.getNode().getLocalTranslation();
+                    float yaw = playerModel.getNode().getLocalRotation().toAngles(null)[1];
+                    orbit(p, yaw, -0.52f, 1.15f, 1.24f, 1.12f);
+                });
+                // Standing shaker hold & [R] standing sip right at peak mouth alignment!
+                addShot(null, 2, () -> {
+                    cafeSystem.forceCleanup(playerController, playerModel);
+                    playerController.getPosition().set(-1.5f, 0f, 3.2f);
+                    playerController.facePoint(new Vector3f(-1.5f, 0f, 5.2f));
+                    cafeSystem.equipDrinkInHand(com.irontitan.jme.cafe.CafeDrinkType.PROTEIN_SHAKE, playerModel);
+                });
+                addShot("p2_fix_08_shaker_standing_hold", 16, () -> {
+                    Vector3f p = playerController.getPosition();
+                    cam.setLocation(new Vector3f(p.x - 0.85f, 1.36f, p.z + 1.15f));
+                    cam.lookAt(new Vector3f(p.x - 0.14f, 1.16f, p.z + 0.15f), Vector3f.UNIT_Y);
+                });
+                addShot(null, 2, () -> cafeSystem.triggerSip(playerModel, playerStats));
+                addShot("p2_fix_09_shaker_standing_sip", 22, () -> {
+                    Vector3f p = playerController.getPosition();
+                    cam.setLocation(new Vector3f(p.x - 0.82f, 1.62f, p.z + 0.95f));
+                    cam.lookAt(new Vector3f(p.x - 0.04f, 1.54f, p.z + 0.10f), Vector3f.UNIT_Y);
+                });
+                addShot(null, 2, () -> cafeSystem.forceCleanup(playerController, playerModel));
+
+                // D. Pull-Up Bar Grip & Body Positioning (Dead Hang close-up, Top Chin-Over-Bar, & Clear Side-3/4!)
+                addShot(null, 2, () -> {
+                    playerController.getPosition().set(-1.2f, 0f, -15.70f);
+                    exerciseManager.startStationDirectly("StreetPullUp_1", playerController, playerModel);
+                });
+                // Dead hang front-3/4 right after READY -> both arms extended overhead on grips & feet clear of pad
+                addShot("p2_fix_10_pullup_hang_front", 28, () -> {
+                    cam.setLocation(new Vector3f(-2.55f, 1.82f, -14.45f));
+                    cam.lookAt(new Vector3f(-1.20f, 1.68f, -16.80f), Vector3f.UNIT_Y);
+                });
+                // Top of pull-up (chin clearing bar, both hands locked on rubber grips!)
+                addShot("p2_fix_11_pullup_top_closeup", 26, () -> {
+                    cam.setLocation(new Vector3f(-2.15f, 2.26f, -15.05f));
+                    cam.lookAt(new Vector3f(-1.20f, 2.18f, -16.80f), Vector3f.UNIT_Y);
+                });
+                // Clear side-3/4 view confirming torso alignment directly beneath bar & zero bar-through-head clipping!
+                addShot("p2_fix_12_pullup_side_angle", 8, () -> {
+                    cam.setLocation(new Vector3f(-2.75f, 1.98f, -15.65f));
+                    cam.lookAt(new Vector3f(-1.20f, 1.92f, -16.80f), Vector3f.UNIT_Y);
+                });
+            }
+            case "boxing" -> {
+                // Phase 4 Visual Verification Suite: Heavy Bag Stance, All 5 Strikes + Block + Bag Contact/Swing,
+                // Boxing Ring "Start Sparring" Menu, Live NPC Sparring Exchanges + Hit Reactions, & Clean Exit!
+                float bagX = GymZoneBuilder.toWorldX(1280); // 7.60m
+                float bagZ = GymZoneBuilder.toWorldZ(610);  // 0.60m
+                // Start HeavyBag_1 session cleanly
+                addShot(null, 2, () -> {
+                    playerController.getPosition().set(bagX, 0f, bagZ + 1.12f);
+                    exerciseManager.startStationDirectly("HeavyBag_1", playerController, playerModel);
+                });
+                // Wait through APPROACHING -> POSITIONING -> READY -> EXERCISING
+                addShot("p4_box_01_bag_stance", 58, () -> {
+                    HeavyBagController hb = exerciseManager.getActiveHeavyBagController();
+                    if (hb != null) hb.setVerifyStrikeSnapshot(null, false, playerModel);
+                    cam.setLocation(new Vector3f(bagX - 1.68f, 1.38f, bagZ + 1.72f));
+                    cam.lookAt(new Vector3f(bagX, 1.12f, bagZ + 0.44f), Vector3f.UNIT_Y);
+                });
+                addShot("p4_box_02_bag_jab_contact", 16, () -> {
+                    HeavyBagController hb = exerciseManager.getActiveHeavyBagController();
+                    if (hb != null) hb.setVerifyStrikeSnapshot(BoxingMove.JAB, false, playerModel);
+                    cam.setLocation(new Vector3f(bagX - 1.62f, 1.42f, bagZ + 1.35f));
+                    cam.lookAt(new Vector3f(bagX, 1.24f, bagZ + 0.36f), Vector3f.UNIT_Y);
+                });
+                addShot("p4_box_03_bag_cross_contact", 16, () -> {
+                    HeavyBagController hb = exerciseManager.getActiveHeavyBagController();
+                    if (hb != null) hb.setVerifyStrikeSnapshot(BoxingMove.CROSS, false, playerModel);
+                    cam.setLocation(new Vector3f(bagX + 1.62f, 1.42f, bagZ + 1.35f));
+                    cam.lookAt(new Vector3f(bagX, 1.24f, bagZ + 0.36f), Vector3f.UNIT_Y);
+                });
+                addShot("p4_box_04_bag_left_hook", 16, () -> {
+                    HeavyBagController hb = exerciseManager.getActiveHeavyBagController();
+                    if (hb != null) hb.setVerifyStrikeSnapshot(BoxingMove.LEFT_HOOK, false, playerModel);
+                    cam.setLocation(new Vector3f(bagX - 1.55f, 1.42f, bagZ + 1.45f));
+                    cam.lookAt(new Vector3f(bagX, 1.26f, bagZ + 0.36f), Vector3f.UNIT_Y);
+                });
+                addShot("p4_box_05_bag_right_hook", 16, () -> {
+                    HeavyBagController hb = exerciseManager.getActiveHeavyBagController();
+                    if (hb != null) hb.setVerifyStrikeSnapshot(BoxingMove.RIGHT_HOOK, false, playerModel);
+                    cam.setLocation(new Vector3f(bagX + 1.55f, 1.42f, bagZ + 1.45f));
+                    cam.lookAt(new Vector3f(bagX, 1.26f, bagZ + 0.36f), Vector3f.UNIT_Y);
+                });
+                addShot("p4_box_06_bag_uppercut", 16, () -> {
+                    HeavyBagController hb = exerciseManager.getActiveHeavyBagController();
+                    if (hb != null) hb.setVerifyStrikeSnapshot(BoxingMove.UPPERCUT, false, playerModel);
+                    cam.setLocation(new Vector3f(bagX + 1.58f, 1.34f, bagZ + 1.42f));
+                    cam.lookAt(new Vector3f(bagX, 1.15f, bagZ + 0.36f), Vector3f.UNIT_Y);
+                });
+                addShot("p4_box_07_bag_block_guard", 16, () -> {
+                    HeavyBagController hb = exerciseManager.getActiveHeavyBagController();
+                    if (hb != null) hb.setVerifyStrikeSnapshot(null, true, playerModel);
+                    cam.setLocation(new Vector3f(bagX - 1.58f, 1.38f, bagZ + 1.65f));
+                    cam.lookAt(new Vector3f(bagX, 1.18f, bagZ + 0.55f), Vector3f.UNIT_Y);
+                });
+                // Exit Heavy Bag cleanly & open Championship Boxing Ring Sparring Menu!
+                addShot("p4_box_08_ring_sparring_menu", 12, () -> {
+                    exerciseManager.forceResetIdle(playerController, playerModel);
+                    playerController.getPosition().set(BoxingSparringSystem.RING_EXIT_POINT);
+                    playerController.setFacingYaw(FastMath.HALF_PI);
+                    sparringSystem.openRingMenu(npcManager);
+                    cam.setLocation(new Vector3f(5.10f, 2.25f, 2.15f));
+                    cam.lookAt(new Vector3f(BoxingSparringSystem.RING_CENTER_X, 1.15f, BoxingSparringSystem.RING_CENTER_Z), Vector3f.UNIT_Y);
+                });
+                // Enter Championship Ring vs Coach Kai (Orthodox Stances Facing Each Other!)
+                addShot(null, 2, () -> {
+                    sparringSystem.closeRingMenu();
+                    NpcAgent kai = npcById("coach_kai");
+                    sparringSystem.startSparring(kai, playerController, playerModel, npcManager);
+                });
+                addShot("p4_box_09_sparring_stance", 24, () -> {
+                    sparringSystem.setVerifySparringExchange(
+                            null, null, false, false,
+                            HitReactionKind.NONE, HitReactionKind.NONE,
+                            "ROUND 1 — Player (Red) vs Coach Kai (Blue) — Orthodox Stance!",
+                            playerController, playerModel);
+                    cam.setLocation(new Vector3f(BoxingSparringSystem.RING_CENTER_X - 0.15f, 1.85f, BoxingSparringSystem.RING_CENTER_Z - 3.65f));
+                    cam.lookAt(new Vector3f(BoxingSparringSystem.RING_CENTER_X, 1.48f, BoxingSparringSystem.RING_CENTER_Z), Vector3f.UNIT_Y);
+                });
+                // Player lands Clean Cross -> Coach Kai head snaps back in directional hit reaction!
+                addShot("p4_box_10_sparring_player_cross_hit", 18, () -> {
+                    sparringSystem.setVerifySparringExchange(
+                            BoxingMove.CROSS, null, false, false,
+                            HitReactionKind.NONE, HitReactionKind.STRAIGHT_HEAD,
+                            "CLEAN CROSS LANDED! Coach Kai recoils!",
+                            playerController, playerModel);
+                    cam.setLocation(new Vector3f(BoxingSparringSystem.RING_CENTER_X - 0.10f, 1.82f, BoxingSparringSystem.RING_CENTER_Z - 3.10f));
+                    cam.lookAt(new Vector3f(BoxingSparringSystem.RING_CENTER_X, 1.54f, BoxingSparringSystem.RING_CENTER_Z), Vector3f.UNIT_Y);
+                });
+                // Coach Kai lands Left Hook -> Player snaps cleanly into hook hit reaction!
+                addShot("p4_box_11_sparring_npc_hook_reaction", 18, () -> {
+                    sparringSystem.setVerifySparringExchange(
+                            null, BoxingMove.LEFT_HOOK, false, false,
+                            HitReactionKind.HOOK_FROM_LEFT, HitReactionKind.NONE,
+                            "Coach Kai landed LEFT HOOK! Player hit reaction!",
+                            playerController, playerModel);
+                    cam.setLocation(new Vector3f(BoxingSparringSystem.RING_CENTER_X + 0.10f, 1.82f, BoxingSparringSystem.RING_CENTER_Z - 3.10f));
+                    cam.lookAt(new Vector3f(BoxingSparringSystem.RING_CENTER_X, 1.54f, BoxingSparringSystem.RING_CENTER_Z), Vector3f.UNIT_Y);
+                });
+                // End Sparring cleanly -> Player on West steps, gloves removed, Coach Kai back on floor!
+                addShot("p4_box_12_sparring_exited_clean", 14, () -> {
+                    sparringSystem.forceExitCleanly(playerController, playerModel, npcManager);
+                    cam.setLocation(new Vector3f(3.80f, 1.75f, 3.60f));
+                    cam.lookAt(new Vector3f(BoxingSparringSystem.RING_EXIT_POINT.x + 1.1f, 1.05f, BoxingSparringSystem.RING_EXIT_POINT.z), Vector3f.UNIT_Y);
+                });
+            }
+            case "phase8" -> {
+                // Phase 8 Comprehensive Visual QA & Real Hardware FPS Benchmark Suite:
+                // 1. Player Character Close-Up (Face, Eyes Catchlight, Hair Strands, 1024px Fabric, Modern HUD)
+                addShot("p8_01_player_closeup_face_hair_fabric", 24, () -> {
+                    playerController.resetMotion();
+                    playerController.getPosition().set(2.4f, 0f, -2.0f);
+                    playerController.setFacingYaw(0f);
+                    cam.setLocation(new Vector3f(2.74f, 1.48f, -0.58f));
+                    cam.lookAt(new Vector3f(2.4f, 1.38f, -2.0f), Vector3f.UNIT_Y);
+                });
+                // 2. Real Live Ultra-Smooth Walking Stride across wide-open center aisle (+X via moveRight)
+                addShot(null, 22, () -> {
+                    playerController.resetMotion();
+                    playerController.getPosition().set(-3.4f, 0f, -1.2f);
+                    playerController.setFacingYaw(FastMath.HALF_PI);
+                    moveFwd = false;
+                    moveRight = true;
+                    sprintHeld = false;
+                });
+                addShot("p8_02_locomotion_walk_stride", 2, () -> {
+                    Vector3f p = playerController.getPosition();
+                    cam.setLocation(new Vector3f(p.x + 1.05f, 1.12f, p.z + 2.35f));
+                    cam.lookAt(new Vector3f(p.x, 0.90f, p.z), Vector3f.UNIT_Y);
+                });
+                // 3. Real Live Distinct Athletic Running Stride (forward lean, high knee drive, 90-deg bent-elbow pump!)
+                addShot(null, 20, () -> {
+                    moveFwd = false;
+                    moveRight = true;
+                    sprintHeld = true;
+                });
+                addShot("p8_03_locomotion_run_stride", 2, () -> {
+                    Vector3f p = playerController.getPosition();
+                    cam.setLocation(new Vector3f(p.x + 1.15f, 1.12f, p.z + 2.40f));
+                    cam.lookAt(new Vector3f(p.x, 0.90f, p.z), Vector3f.UNIT_Y);
+                });
+                // 4. Equipment Detailing, Flooring, Spec Plaques, Mirrors & Modern [E] Prompt + Equipment-Zone FPS Log
+                addShot(null, 36, () -> {
+                    moveFwd = false;
+                    moveRight = false;
+                    sprintHeld = false;
+                    playerController.resetMotion();
+                    playerController.getPosition().set(13.4f, 0f, -8.10f);
+                    playerController.setFacingYaw(FastMath.PI);
+                    cam.setLocation(new Vector3f(10.6f, 1.62f, -5.6f));
+                    cam.lookAt(new Vector3f(13.2f, 1.08f, -9.2f), Vector3f.UNIT_Y);
+                });
+                addShot("p8_04_gym_equipment_and_hud", 4, () -> {
+                    System.out.println("INFO: Phase8 Benchmark [Equipment Zone] FPS=" + latestMeasuredFps
+                            + " Quality=" + visualPipeline.getQualityLevel().getLabel());
+                    cam.setLocation(new Vector3f(10.6f, 1.62f, -5.6f));
+                    cam.lookAt(new Vector3f(13.2f, 1.08f, -9.2f), Vector3f.UNIT_Y);
+                });
+                // 5. Redesigned Modern Glassmorphic Locker Room Menu
+                final Vector3f poseSpot = LockerRoomPosingSystem.POSING_SPOT;
+                addShot("p8_05_locker_menu_modern_ui", 20, () -> {
+                    playerController.getPosition().set(poseSpot.x, 0f, poseSpot.z);
+                    playerController.setFacingYaw(0f);
+                    lockerPosingSystem.openLockerMenu(playerController.getPosition(), playerStats, playerModel);
+                    cam.setLocation(new Vector3f(2.55f, 1.32f, 8.35f));
+                    cam.lookAt(new Vector3f(4.12f, 1.02f, 10.65f), Vector3f.UNIT_Y);
+                });
+                // 6..12. Mirror-Based Bodybuilding Posing (FULL-LENGTH LockerPosingMirror + 16-Pose Library!)
+                // Positioned in South-East corridor looking past shirtless player directly into LockerPosingMirror!
+                final Vector3f mirrorCamPos = new Vector3f(2.58f, 1.24f, 8.48f);
+                final Vector3f mirrorCamLook = new Vector3f(4.18f, 1.00f, 10.88f);
+                addShot("p8_06_mirror_pose_01_front_double_biceps", 36, () -> {
+                    lockerPosingSystem.closeLockerMenu();
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f,
+                            BodybuildingPose.FRONT_DOUBLE_BICEPS, playerController, playerModel);
+                    cam.setLocation(mirrorCamPos);
+                    cam.lookAt(mirrorCamLook, Vector3f.UNIT_Y);
+                });
+                addShot("p8_07_mirror_pose_04_front_most_muscular", 28, () -> {
+                    System.out.println("INFO: Phase8 Benchmark [Locker Mirror Posing] FPS=" + latestMeasuredFps);
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f,
+                            BodybuildingPose.FRONT_MOST_MUSCULAR, playerController, playerModel);
+                    cam.setLocation(mirrorCamPos);
+                    cam.lookAt(mirrorCamLook, Vector3f.UNIT_Y);
+                });
+                addShot("p8_08_mirror_pose_06_side_chest_left", 28, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f,
+                            BodybuildingPose.SIDE_CHEST_LEFT, playerController, playerModel);
+                    cam.setLocation(mirrorCamPos);
+                    cam.lookAt(mirrorCamLook, Vector3f.UNIT_Y);
+                });
+                addShot("p8_09_mirror_pose_09_side_triceps_right", 28, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f,
+                            BodybuildingPose.SIDE_TRICEPS_RIGHT, playerController, playerModel);
+                    cam.setLocation(mirrorCamPos);
+                    cam.lookAt(mirrorCamLook, Vector3f.UNIT_Y);
+                });
+                addShot("p8_10_mirror_pose_10_back_double_biceps", 28, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f,
+                            BodybuildingPose.BACK_DOUBLE_BICEPS, playerController, playerModel);
+                    cam.setLocation(mirrorCamPos);
+                    cam.lookAt(mirrorCamLook, Vector3f.UNIT_Y);
+                });
+                addShot("p8_11_mirror_pose_13_classic_vacuum", 28, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f,
+                            BodybuildingPose.CLASSIC_VACUUM, playerController, playerModel);
+                    cam.setLocation(mirrorCamPos);
+                    cam.lookAt(mirrorCamLook, Vector3f.UNIT_Y);
+                });
+                addShot("p8_12_mirror_pose_16_classic_bodybuilding", 28, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f,
+                            BodybuildingPose.CLASSIC_BODYBUILDING_POSE, playerController, playerModel);
+                    cam.setLocation(mirrorCamPos);
+                    cam.lookAt(mirrorCamLook, Vector3f.UNIT_Y);
+                });
+                // 13. Clean Shirt Restoration + Modern NPC Dialogue Box (Coach Maya)
+                addShot("p8_13_modern_dialogue_ui", 20, () -> {
+                    lockerPosingSystem.forceRestoreOutfitAndExit(playerController, playerModel);
+                    NpcAgent maya = npcById("coach_maya");
+                    if (maya != null) {
+                        playerController.getPosition().set(maya.getPosition().x + 0.6f, 0f, maya.getPosition().z + 1.45f);
+                        startDialogueWith(maya);
+                        orbit(maya.getPosition(), maya.getFacingYaw(), 0.25f, 2.25f, 1.42f, 1.25f);
+                    }
+                });
+                // 14. Outdoor Street Workout Park + Steady-State Outdoor FPS Telemetry Log
+                addShot(null, 42, () -> {
+                    dialogueUI.closeDialogue(npcManager);
+                    playerController.getPosition().set(-3.5f, 0f, -15.4f);
+                    playerController.setFacingYaw(FastMath.PI);
+                    cam.setLocation(new Vector3f(-7.8f, 2.75f, -12.4f));
+                    cam.lookAt(new Vector3f(-1.2f, 1.25f, -18.0f), Vector3f.UNIT_Y);
+                });
+                addShot("p8_14_outdoor_park_and_fps", 4, () -> {
+                    System.out.println("INFO: Phase8 Benchmark [Outdoor Park] FPS=" + latestMeasuredFps);
+                    cam.setLocation(new Vector3f(-7.8f, 2.75f, -12.4f));
+                    cam.lookAt(new Vector3f(-1.2f, 1.25f, -18.0f), Vector3f.UNIT_Y);
+                });
+            }
+            case "pecdeck" -> {
+                // Phase 5 Visual Verification Suite: Realistic Pec Deck / Butterfly Machine Exercise
+                // Covers seated alignment, backrest & flat feet, vertical handle grips, concentric/peak/eccentric fly,
+                // articulated overhead cams + rising weight stack, and real graceful stand-up exit!
+                final float px = 13.4f;
+                final float pz = -9.5f;
+                addShot(null, 2, () -> {
+                    playerController.getPosition().set(px, 0f, pz + 1.38f);
+                    playerController.setFacingYaw(FastMath.PI);
+                    exerciseManager.startStationDirectly("PecDeckMachine_1", playerController, playerModel);
+                });
+                // 1. Open Starting Position — Front 3/4 (seated centered, arms open wide, fingers wrapped on vertical grips)
+                addShot("p5_pd_01_open_start_front", 96, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(0.0f);
+                    cam.setLocation(new Vector3f(px - 1.10f, 1.38f, pz + 2.35f));
+                    cam.lookAt(new Vector3f(px, 0.96f, pz + 0.34f), Vector3f.UNIT_Y);
+                });
+                // 2. Open Starting Position — Side Profile (back flush on BackPad, glutes flush on SeatPad, feet flat on floor)
+                addShot("p5_pd_02_open_start_side", 16, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(0.0f);
+                    cam.setLocation(new Vector3f(px - 2.05f, 1.06f, pz + 0.65f));
+                    cam.lookAt(new Vector3f(px, 0.86f, pz + 0.34f), Vector3f.UNIT_Y);
+                });
+                // 3. Mid-Concentric Closing Phase (symmetric inward chest fly arc, handles & cams rotating inward)
+                addShot("p5_pd_03_mid_concentric", 18, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(0.22f);
+                    cam.setLocation(new Vector3f(px + 1.05f, 1.44f, pz + 2.28f));
+                    cam.lookAt(new Vector3f(px, 1.02f, pz + 0.42f), Vector3f.UNIT_Y);
+                });
+                // 4. Peak Contraction — Front 3/4 (full symmetric squeeze at sternum, proud chest, elbows naturally bent)
+                addShot("p5_pd_04_peak_contraction_front", 20, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(0.48f);
+                    cam.setLocation(new Vector3f(px - 0.95f, 1.38f, pz + 2.20f));
+                    cam.lookAt(new Vector3f(px, 1.02f, pz + 0.48f), Vector3f.UNIT_Y);
+                });
+                // 5. Peak Contraction — Hands & Grips Close-Up (palms locked on vertical rubber handles, thumbs UP, zero clipping)
+                addShot("p5_pd_05_peak_hands_closeup", 12, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(0.48f);
+                    cam.setLocation(new Vector3f(px + 0.62f, 1.24f, pz + 1.56f));
+                    cam.lookAt(new Vector3f(px, 1.08f, pz + 0.66f), Vector3f.UNIT_Y);
+                });
+                // 6. Peak Contraction — Side-Rear 3/4 showing rotated overhead cams AND elevated rear WeightStackMoving!
+                addShot("p5_pd_06_peak_side_weightstack", 12, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(0.48f);
+                    cam.setLocation(new Vector3f(px - 1.92f, 1.48f, pz + 0.28f));
+                    cam.lookAt(new Vector3f(px, 1.18f, pz - 0.08f), Vector3f.UNIT_Y);
+                });
+                // 7. Controlled Eccentric Return (arms opening smoothly back along machine path)
+                addShot("p5_pd_07_eccentric_return", 18, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(0.76f);
+                    cam.setLocation(new Vector3f(px - 1.05f, 1.42f, pz + 2.30f));
+                    cam.lookAt(new Vector3f(px, 1.00f, pz + 0.40f), Vector3f.UNIT_Y);
+                });
+                // 8. Real Graceful Exit: handles return to open rest, weight stack drops, player stands cleanly clear!
+                addShot(null, 2, () -> {
+                    PecDeckController pd = exerciseManager.getActivePecDeckController();
+                    if (pd != null) pd.setVerifyContraction(-1f);
+                    exerciseManager.requestFinish();
+                });
+                addShot("p5_pd_08_exited_clean", 90, () -> {
+                    cam.setLocation(new Vector3f(px - 1.45f, 1.45f, pz + 2.85f));
+                    cam.lookAt(new Vector3f(px, 1.00f, pz + 0.55f), Vector3f.UNIT_Y);
+                });
+            }
+            case "phase3" -> {
+                // Phase 3 Visual Verification Suite: Locker Room Menu, Realistic Shirt Removal Stages,
+                // ALL 8 Bodybuilding Poses, Side/Back Inspection, and Clean Outfit Restoration!
+                final Vector3f spot = LockerRoomPosingSystem.POSING_SPOT;
+                // 1. Inside Locker Room + [E] Locker Room Menu showing "Bodybuilding Posing"
+                addShot("p3_01_locker_menu", 10, () -> {
+                    playerController.getPosition().set(spot.x, 0f, spot.z);
+                    playerController.setFacingYaw(FastMath.PI);
+                    lockerPosingSystem.openLockerMenu(playerController.getPosition(), playerStats, playerModel);
+                    cam.setLocation(new Vector3f(spot.x, 1.38f, spot.z - 2.65f));
+                    cam.lookAt(new Vector3f(spot.x, 1.05f, spot.z), Vector3f.UNIT_Y);
+                });
+                // 2. Shirt Removal Stage 1-4: Hands gripping lower waist hem on intact GPU-skinned shirt
+                addShot("p3_02_shirt_reach_hem", 14, () -> {
+                    lockerPosingSystem.closeLockerMenu();
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.REMOVING_SHIRT, 0.15f, null, playerController, playerModel);
+                    cam.setLocation(new Vector3f(spot.x + 0.55f, 1.24f, spot.z - 2.25f));
+                    cam.lookAt(new Vector3f(spot.x, 1.05f, spot.z), Vector3f.UNIT_Y);
+                });
+                // 3. Shirt Removal Stage 6-8: Hands physically gripping hem & lifting shirt cleanly up over bare abs!
+                addShot("p3_03_shirt_lift_chest", 16, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.REMOVING_SHIRT, 0.36f, null, playerController, playerModel);
+                    cam.setLocation(new Vector3f(spot.x + 0.55f, 1.28f, spot.z - 2.25f));
+                    cam.lookAt(new Vector3f(spot.x, 1.12f, spot.z), Vector3f.UNIT_Y);
+                });
+                // 4. Shirt Removal Stage 9-11: Shirt held in both hands passing cleanly over & in front of head!
+                addShot("p3_04_shirt_over_head", 18, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.REMOVING_SHIRT, 0.66f, null, playerController, playerModel);
+                    cam.setLocation(new Vector3f(spot.x + 0.85f, 1.44f, spot.z - 2.40f));
+                    cam.lookAt(new Vector3f(spot.x, 1.38f, spot.z), Vector3f.UNIT_Y);
+                });
+                // 5. Shirt Removal Stage 12: Right hand lowering gathered shirt cleanly to side while left arm relaxes
+                addShot("p3_05_shirt_set_aside", 18, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.REMOVING_SHIRT, 0.83f, null, playerController, playerModel);
+                    cam.setLocation(new Vector3f(spot.x + 0.65f, 1.22f, spot.z - 2.40f));
+                    cam.lookAt(new Vector3f(spot.x, 1.08f, spot.z), Vector3f.UNIT_Y);
+                });
+
+                // 6..13. ALL 8 Classic Bodybuilding Poses (held cleanly with right-docked Posing HUD!)
+                String[] poseFiles = {
+                        "p3_06_pose1_front_double_biceps",
+                        "p3_07_pose2_front_lat_spread",
+                        "p3_08_pose3_side_chest",
+                        "p3_09_pose4_side_triceps",
+                        "p3_10_pose5_back_double_biceps",
+                        "p3_11_pose6_back_lat_spread",
+                        "p3_12_pose7_most_muscular",
+                        "p3_13_pose8_ab_and_thigh"
+                };
+                BodybuildingPose[] allPoses = BodybuildingPose.values();
+                for (int i = 0; i < Math.min(allPoses.length, poseFiles.length); i++) {
+                    final BodybuildingPose pose = allPoses[i];
+                    addShot(poseFiles[i], 24, () -> {
+                        lockerPosingSystem.setVerifySnapshot(PosingPhase.POSING, 0f, pose, playerController, playerModel);
+                        cam.setLocation(new Vector3f(spot.x + 0.18f, 1.18f, spot.z - 2.58f));
+                        cam.lookAt(new Vector3f(spot.x + 0.18f, 0.96f, spot.z), Vector3f.UNIT_Y);
+                    });
+                }
+
+                // 14. Put Shirt Back On: Verified restored Tracksuit Jacket & normal standing posture (zero duplicates!)
+                addShot("p3_14_shirt_restored_final", 14, () -> {
+                    lockerPosingSystem.setVerifySnapshot(PosingPhase.INACTIVE, 0f, null, playerController, playerModel);
+                    playerController.getPosition().set(spot.x, 0f, spot.z);
+                    playerController.setFacingYaw(FastMath.PI);
+                    cam.setLocation(new Vector3f(spot.x, 1.22f, spot.z - 2.55f));
+                    cam.lookAt(new Vector3f(spot.x, 0.98f, spot.z), Vector3f.UNIT_Y);
+                });
+            }
+            case "phase1" -> {
+                // Phase 1 Verification Suite: Posters (close/medium/far/oblique), Modern Typography, & All 4 Mirrors
+                // 1. Close-up Ronnie Coleman + Free Weights Zone Sign + Street Workout Arch Sign
+                addShot("p1_01_poster_ronnie_close", 8, () -> {
+                    cam.setLocation(new Vector3f(-6.75f, 1.90f, -7.2f));
+                    cam.lookAt(new Vector3f(-6.75f, 2.05f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+                });
+                // 2. Oblique angle CBUM + Ronnie + Free Weights (verifies zero z-fighting & crisp 16x anisotropy!)
+                addShot("p1_02_posters_oblique_north", 8, () -> {
+                    cam.setLocation(new Vector3f(-11.2f, 1.85f, -5.8f));
+                    cam.lookAt(new Vector3f(-14.5f, 2.05f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+                });
+                // 3. Far distance North Wall panorama (verifies linear-light mipmaps: zero fading/vanishing text!)
+                addShot("p1_03_posters_far_panorama", 8, () -> {
+                    cam.setLocation(new Vector3f(-2.5f, 2.25f, 4.8f));
+                    cam.lookAt(new Vector3f(-2.5f, 2.35f, -GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+                });
+                // 4. Reception Branding Sign + Welcome Members Info Stand (verifies aspect ratio & zero squashing!)
+                addShot("p1_04_reception_branding_stand", 8, () -> {
+                    cam.setLocation(new Vector3f(-0.35f, 1.75f, -4.4f));
+                    cam.lookAt(new Vector3f(0.10f, 1.85f, -11.2f), Vector3f.UNIT_Y);
+                });
+                // 5. West Wall: Discipline Mural + Sam Sulek Poster (verifies zero pilaster clipping!)
+                addShot("p1_05_west_mural_and_sulek", 8, () -> {
+                    cam.setLocation(new Vector3f(-11.5f, 1.95f, 1.8f));
+                    cam.lookAt(new Vector3f(-GYM_WIDTH * 0.5f, 1.95f, 1.6f), Vector3f.UNIT_Y);
+                });
+                // 6. South Wall: Cardio Zone Sign + Noel Deyzel Poster + Locker Room Portal Sign
+                addShot("p1_06_south_cardio_noel_locker", 8, () -> {
+                    cam.setLocation(new Vector3f(-8.2f, 2.05f, 3.2f));
+                    cam.lookAt(new Vector3f(-9.8f, 2.15f, GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+                });
+                // 7. Recovery Cafe Sign + Nutrition Menu Board + Locker Sign
+                addShot("p1_07_cafe_sign_and_menu", 8, () -> {
+                    cam.setLocation(new Vector3f(-1.2f, 1.85f, 6.0f));
+                    cam.lookAt(new Vector3f(-3.1f, 1.65f, 2.6f), Vector3f.UNIT_Y);
+                });
+                // 8. Large Free Weight Wall Mirror — Close Front-Angled with Player & Equipment Reflected (High Quality)
+                addShot("p1_08_mirror_freeweights_close", 10, () -> {
+                    playerController.getPosition().set(-15.4f, 0f, -7.8f);
+                    playerController.facePoint(new Vector3f(-17.9f, 0f, -7.8f));
+                    cam.setLocation(new Vector3f(-12.6f, 1.62f, -5.8f));
+                    cam.lookAt(new Vector3f(-17.9f, 1.48f, -7.85f), Vector3f.UNIT_Y);
+                });
+                // 9. East Strength Wall Mirror + Arnold & Kevin Levrone Posters
+                addShot("p1_09_mirror_east_strength", 10, () -> {
+                    playerController.getPosition().set(15.2f, 0f, -7.8f);
+                    playerController.facePoint(new Vector3f(17.9f, 0f, -7.8f));
+                    cam.setLocation(new Vector3f(12.0f, 1.65f, -5.2f));
+                    cam.lookAt(new Vector3f(17.9f, 1.52f, -7.6f), Vector3f.UNIT_Y);
+                });
+                // 10. Freestanding Physique Posing Mirror (close reflection clarity check!)
+                addShot("p1_10_mirror_physique_closeup", 10, () -> {
+                    float mx = GymZoneBuilder.toWorldX(955);
+                    float mz = GymZoneBuilder.toWorldZ(725);
+                    playerController.getPosition().set(mx - 0.15f, 0f, mz + 1.85f);
+                    playerController.facePoint(new Vector3f(mx, 0f, mz));
+                    cam.setLocation(new Vector3f(mx + 1.15f, 1.55f, mz + 3.55f));
+                    cam.lookAt(new Vector3f(mx, 1.18f, mz), Vector3f.UNIT_Y);
+                });
+                // 11. Locker Room Grooming Vanity Mirror (reflection + Cardio/Noel clarity through glass)
+                addShot("p1_11_mirror_locker_vanity", 10, () -> {
+                    playerController.getPosition().set(0.30f, 0f, 9.65f);
+                    playerController.facePoint(new Vector3f(0.30f, 0f, GYM_DEPTH * 0.5f));
+                    cam.setLocation(new Vector3f(-1.25f, 1.72f, 8.25f));
+                    cam.lookAt(new Vector3f(0.40f, 1.72f, GYM_DEPTH * 0.5f), Vector3f.UNIT_Y);
+                });
+                // 12. Ultra Quality Large Free Weight Mirror + Posters Full-Res Check
+                addShot("p1_12_ultra_mirror_freeweights", 12, () -> {
+                    visualPipeline.setQualityLevel(QualityLevel.ULTRA);
+                    npcManager.setShadowDistance(QualityLevel.ULTRA.getNpcShadowDistance());
+                    playerController.getPosition().set(-15.4f, 0f, -7.8f);
+                    playerController.facePoint(new Vector3f(-17.9f, 0f, -7.8f));
+                    cam.setLocation(new Vector3f(-12.6f, 1.62f, -5.8f));
+                    cam.lookAt(new Vector3f(-17.9f, 1.48f, -7.85f), Vector3f.UNIT_Y);
+                });
+            }
             case "phase7" -> {
                 // Comprehensive Phase 7 AAA Graphics Visual Inspection Suite covering ALL 16 QA targets!
                 NpcAgent elena = npcById("elena");
@@ -1561,6 +2362,7 @@ public class IronTitan3DApp extends SimpleApplication {
                 out.getParentFile().mkdirs();
             }
             ImageIO.write(img, "png", out);
+            BufferUtils.destroyDirectBuffer(buf);
             System.out.println("INFO: Saved screenshot " + outPath);
         } catch (Exception e) {
             e.printStackTrace();
@@ -1571,6 +2373,15 @@ public class IronTitan3DApp extends SimpleApplication {
     public void destroy() {
         if (ambientAudio != null) {
             ambientAudio.stop();
+        }
+        if (lockerPosingSystem != null) {
+            lockerPosingSystem.cleanup();
+        }
+        if (boxingUI != null) {
+            boxingUI.hideAll();
+        }
+        if (modernHud != null) {
+            modernHud.cleanup();
         }
         if (mirrorSystem != null) {
             mirrorSystem.cleanup();

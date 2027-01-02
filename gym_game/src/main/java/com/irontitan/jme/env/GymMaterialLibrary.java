@@ -67,6 +67,7 @@ public final class GymMaterialLibrary {
     public final Material treadmillBelt;
     public final Material steelCable;
     public final Material weightStackFront;
+    public final Material equipmentSpecPlaque;
 
     // Olympic Color-Coded Plates & Accents (1024px Embossed PBR + Normal + MR/AO Maps)
     public final Material plateRed25;
@@ -182,9 +183,9 @@ public final class GymMaterialLibrary {
         // FLOORS (with real Normal + packed AO/Roughness/Metallic!)
         // ---------------------------------------------------------------------
         this.rubberFloorMain = pbrFull(am, rubberMainTex, floorNorm, floorMR,
-                new ColorRGBA(0.94f, 0.95f, 0.97f, 1f), 0.72f, 0.85f);
+                new ColorRGBA(0.95f, 0.96f, 0.98f, 1f), 0.88f, 0.92f);
         this.rubberFloorHeavy = pbrFull(am, rubberHeavyTex, floorNorm, floorMR,
-                new ColorRGBA(0.90f, 0.91f, 0.93f, 1f), 0.75f, 0.85f);
+                new ColorRGBA(0.92f, 0.93f, 0.95f, 1f), 0.92f, 0.92f);
         this.cardioFloor = pbrFull(am, cardioTex, floorNorm, floorMR,
                 new ColorRGBA(0.92f, 0.96f, 1.0f, 1f), 0.65f, 0.75f);
         this.receptionStoneFloor = pbrFull(am, stoneTex, stoneNorm, stoneMR,
@@ -247,25 +248,27 @@ public final class GymMaterialLibrary {
         // COMMERCIAL EQUIPMENT METALS, POWDER-COAT & VULCANIZED RUBBER
         // ---------------------------------------------------------------------
         this.powderCoatedBlack = pbrFull(am, powderBlackAlbedo, powderNorm, powderBlackMR,
-                ColorRGBA.White, 0.55f, 0.65f);
+                ColorRGBA.White, 0.85f, 0.74f);
         this.gunmetalSteel = pbrFull(am, gunmetalAlbedo, brushedNorm, gunmetalMR,
-                ColorRGBA.White, 0.55f, 0.65f);
+                ColorRGBA.White, 0.68f, 0.72f);
         this.brushedSteel = pbrFull(am, brushedSteelAlbedo, brushedNorm, brushedSteelMR,
-                ColorRGBA.White, 0.48f, 0.60f);
+                ColorRGBA.White, 0.56f, 0.66f);
         this.polishedChrome = pbrFull(am, brushedSteelAlbedo, brushedNorm, chromeMR,
-                new ColorRGBA(0.96f, 0.97f, 1.0f, 1f), 0.16f, 0.25f);
+                new ColorRGBA(0.97f, 0.98f, 1.0f, 1f), 0.14f, 0.22f);
         this.knurledSteel = pbrFull(am, knurlAlbedo, knurlNorm, knurlMR,
-                new ColorRGBA(0.92f, 0.94f, 0.97f, 1f), 1.05f, 0.90f);
+                new ColorRGBA(0.94f, 0.95f, 0.98f, 1f), 1.22f, 0.94f);
         this.rubberGrip = pbrFull(am, rubberGripAlbedo, rubberGripNorm, rubberGripMR,
-                ColorRGBA.White, 0.72f, 0.75f);
+                ColorRGBA.White, 0.86f, 0.80f);
         this.rubberWeight = pbrFull(am, rubberWeightAlbedo, rubberGripNorm, rubberWeightMR,
-                ColorRGBA.White, 0.65f, 0.70f);
+                ColorRGBA.White, 0.78f, 0.75f);
         this.treadmillBelt = pbrFull(am, GymTextureGenerator.createTreadmillBeltAlbedo(), rubberGripNorm, rubberGripMR,
-                ColorRGBA.White, 0.60f, 0.75f);
+                ColorRGBA.White, 0.68f, 0.78f);
         this.steelCable = pbrFull(am, gunmetalAlbedo, brushedNorm, gunmetalMR,
-                new ColorRGBA(0.75f, 0.78f, 0.82f, 1f), 0.40f, 0.50f);
+                new ColorRGBA(0.78f, 0.81f, 0.86f, 1f), 0.45f, 0.55f);
         this.weightStackFront = pbrTex(am, GymTextureGenerator.createWeightStackTexture(), null,
-                new ColorRGBA(0.94f, 0.94f, 0.94f, 1f), 0.68f, 0.38f);
+                new ColorRGBA(0.95f, 0.95f, 0.95f, 1f), 0.68f, 0.36f);
+        this.equipmentSpecPlaque = pbrTex(am, GymTextureGenerator.createEquipmentSpecPlaqueTexture(), null,
+                new ColorRGBA(0.96f, 0.96f, 0.97f, 1f), 0.42f, 0.34f);
 
         // ---------------------------------------------------------------------
         // 1024px EMBOSSED IWF/IPF OLYMPIC WEIGHT PLATES (Steel Hub + Vulcanized Rubber)
@@ -369,9 +372,9 @@ public final class GymMaterialLibrary {
                 new ColorRGBA(0.94f, 0.96f, 1.0f, 1f));
         this.receptionMonitor = unshadedTex(am, GymTextureGenerator.createReceptionMonitorTexture(),
                 new ColorRGBA(0.96f, 0.97f, 0.99f, 1f));
-        this.shakeMenuBoard = unshadedTex(am, GymTextureGenerator.createShakeMenuTexture(),
-                new ColorRGBA(0.94f, 0.94f, 0.94f, 1f));
-        this.challengeBoardScreen = unshadedTex(am, GymTextureGenerator.createChallengeBoardTexture(),
+        this.shakeMenuBoard = signageFace(am, GymTextureGenerator.createShakeMenuTexture(),
+                new ColorRGBA(0.95f, 0.95f, 0.95f, 1f));
+        this.challengeBoardScreen = signageFace(am, GymTextureGenerator.createChallengeBoardTexture(),
                 new ColorRGBA(0.96f, 0.97f, 1.0f, 1f));
         this.clockFace = unshadedTex(am, GymTextureGenerator.createWallClockFaceTexture(),
                 new ColorRGBA(0.96f, 0.96f, 0.96f, 1f));
@@ -477,6 +480,22 @@ public final class GymMaterialLibrary {
         Material m = new Material(am, "Common/MatDefs/Misc/Unshaded.j3md");
         m.setTexture("ColorMap", tex);
         m.setColor("Color", color);
+        return m;
+    }
+
+    /**
+     * Opaque, depth-tested signage & typography face material with polygon depth offset
+     * to guarantee zero z-fighting against backing frames across all distances, angles, and mirrors
+     * while preserving proper depth occlusion behind characters, pillars, and equipment.
+     */
+    public static Material signageFace(AssetManager am, Texture2D tex, ColorRGBA color) {
+        Material m = new Material(am, "Common/MatDefs/Misc/Unshaded.j3md");
+        m.setTexture("ColorMap", tex);
+        m.setColor("Color", color);
+        m.getAdditionalRenderState().setDepthTest(true);
+        m.getAdditionalRenderState().setDepthWrite(true);
+        m.getAdditionalRenderState().setBlendMode(BlendMode.Off);
+        m.getAdditionalRenderState().setPolyOffset(-1.0f, -1.0f);
         return m;
     }
 }

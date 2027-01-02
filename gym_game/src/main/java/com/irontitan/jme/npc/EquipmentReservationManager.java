@@ -236,7 +236,7 @@ public final class EquipmentReservationManager {
         addSpot(new GymActivitySpot(
                 "PecDeckMachine_1", "Pec Deck Fly Machine", "PecDeckMachine_1", SpotCategory.MACHINE, NavZone.STRENGTH_MACHINES,
                 new Vector3f(13.4f, 0f, -7.90f),
-                new Vector3f(13.4f, 0.08f, -9.12f),
+                new Vector3f(13.4f, 0.0f, -9.16f),
                 new Vector3f(12.6f, 0f, -7.35f),
                 0f, 0f, AnimState.PEC_DECK, AnimState.PEC_DECK,
                 PropKind.NONE, false

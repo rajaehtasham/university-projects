@@ -73,7 +73,10 @@ public class GymZoneBuilder {
             if (child instanceof Node subNode) {
                 var savedShadow = subNode.getShadowMode();
                 ensureTangentsForNormalMaps(subNode);
-                GeometryBatchFactory.optimize(subNode);
+                // Keep posters & wall signage unbatched so per-face ShadowMode.Off, exact transforms, and crisp bounds stay intact!
+                if (!"GymSignageAndPosters".equals(subNode.getName())) {
+                    GeometryBatchFactory.optimize(subNode);
+                }
                 subNode.setShadowMode(savedShadow);
             }
         }
@@ -91,7 +94,7 @@ public class GymZoneBuilder {
         // Batch static non-interactive commercial machines to slash draw calls while keeping interactive stations
         // (Bench_1/2, SquatRack_1/2, DumbbellRack_1/2, DeadliftPlatform_1, HeavyBag_1/2, PlateTree_1/2) dynamic!
         String[] staticMachineNames = {
-                "LatPulldown_1", "SeatedCableRow_1", "ChestPressMachine_1", "PecDeckMachine_1",
+                "LatPulldown_1", "SeatedCableRow_1", "ChestPressMachine_1",
                 "CableCrossover_1", "LegPressMachine_1", "LegExtensionMachine_1", "SmithMachine_1",
                 "ShoulderPressMachine_1", "PlateTree_3", "PlateTree_4",
                 "KettlebellRack_1", "AdjustableBench_1", "AdjustableBench_2",
@@ -111,10 +114,11 @@ public class GymZoneBuilder {
         zonesRoot.attachChild(equip);
         zonesRoot.attachChild(staticMachines);
 
-        // Batch static Reception & Locker Room architecture/furniture cleanly
+        // Batch static Reception & Locker Room architecture/furniture cleanly (preserve ShadowMode.Off on signage faces!)
         Node facilities = facilityBuilder.buildFacilities();
         ensureTangentsForNormalMaps(facilities);
         GeometryBatchFactory.optimize(facilities);
+        preserveSignageShadowMode(facilities);
         zonesRoot.attachChild(facilities);
 
         // Small details (keep live wall clocks dynamic!)
@@ -133,6 +137,7 @@ public class GymZoneBuilder {
             }
             ensureTangentsForNormalMaps(parkEnv);
             GeometryBatchFactory.optimize(parkEnv);
+            preserveSignageShadowMode(parkEnv);
         }
         ensureTangentsForNormalMaps(outdoorPark);
         zonesRoot.attachChild(outdoorPark);
@@ -252,7 +257,7 @@ public class GymZoneBuilder {
                 5.40f, 2.10f,
                 -halfW + 0.06f, 1.52f, -7.85f,
                 FastMath.HALF_PI,
-                materials.anodizedTrim, materials.ledNeutralWhite, 3, 26f
+                materials.anodizedTrim, materials.ledNeutralWhite, 3, 36f
         );
 
         // 2. Large 3-panel East Strength & Dumbbell Wall Mirror (East Wall behind Cable Crossover & Dumbbell Rack #2)
@@ -261,7 +266,7 @@ public class GymZoneBuilder {
                 4.60f, 2.10f,
                 halfW - 0.06f, 1.52f, -7.80f,
                 -FastMath.HALF_PI,
-                materials.anodizedTrim, materials.ledNeutralWhite, 3, 24f
+                materials.anodizedTrim, materials.ledNeutralWhite, 3, 34f
         );
 
         // 3. Upgraded Freestanding Physique Posing Mirror (exact legacy PhysiqueMirror_1 coordinates!)
@@ -270,7 +275,7 @@ public class GymZoneBuilder {
                 2.15f, 2.05f,
                 toWorldX(955), 1.12f, toWorldZ(725),
                 0f,
-                materials.anodizedTrim, materials.ledWarmAccent, 1, 20f
+                materials.anodizedTrim, materials.ledWarmAccent, 1, 30f
         );
 
         // 4. Locker Room Grooming Vanity Mirror (South Wall above dual ceramic sinks)
@@ -279,8 +284,35 @@ public class GymZoneBuilder {
                 3.05f, 1.38f,
                 0.30f, 1.88f, halfD - 0.06f,
                 FastMath.PI,
-                materials.brushedBrassTrim, materials.ledWarmAccent, 2, 18f
+                materials.brushedBrassTrim, materials.ledWarmAccent, 2, 24f
         );
+
+        // 5. Phase 8 Dedicated Full-Length Locker Room Bodybuilding Posing Mirror (South-East bay, head-to-toe!)
+        mirrorSystem.addMirror(
+                "LockerPosingMirror",
+                1.76f, 2.18f,
+                4.14f, 1.16f, halfD - 0.06f,
+                FastMath.PI,
+                materials.anodizedTrim, materials.ledWarmAccent, 1, 24f
+        );
+    }
+
+    /** Ensures batched signage faces keep ShadowMode.Off so shadow filters never darken or flicker signage typography. */
+    private static void preserveSignageShadowMode(Spatial root) {
+        if (root == null) {
+            return;
+        }
+        root.depthFirstTraversal(s -> {
+            if (s instanceof Geometry geo && geo.getMaterial() != null) {
+                var colorParam = geo.getMaterial().getTextureParam("ColorMap");
+                if (colorParam != null && colorParam.getTextureValue() != null) {
+                    String texName = colorParam.getTextureValue().getName();
+                    if (texName != null && texName.startsWith("Signage_")) {
+                        geo.setShadowMode(ShadowMode.Off);
+                    }
+                }
+            }
+        });
     }
 
     public GymMaterialLibrary getMaterials() {

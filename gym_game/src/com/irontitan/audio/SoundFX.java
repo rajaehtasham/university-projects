@@ -228,6 +228,77 @@ public final class SoundFX {
         AUDIO_POOL.submit(() -> playGruntSync(148, 105, 110, 0.16));
     }
 
+    /** Deep leather punching-bag impact thud synchronized with actual fist-to-bag contact. */
+    public static void playBagHit(boolean heavy) {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            try {
+                AudioFormat format = new AudioFormat(SAMPLE_RATE, 8, 1, true, false);
+                int durationMs = heavy ? 145 : 95;
+                int numSamples = (int) ((durationMs / 1000.0) * SAMPLE_RATE);
+                byte[] buf = new byte[numSamples];
+                java.util.Random rng = new java.util.Random(System.nanoTime());
+                double startF = heavy ? 128.0 : 165.0;
+                double endF = heavy ? 38.0 : 58.0;
+                double vol = heavy ? 0.36 : 0.25;
+                for (int i = 0; i < numSamples; i++) {
+                    double t = (double) i / numSamples;
+                    double leatherCrack = Math.pow(1.0 - t, 5.2) * (rng.nextDouble() * 2.0 - 1.0) * 0.72;
+                    double freq = startF + (endF - startF) * t;
+                    double sandThump = Math.sin(2.0 * Math.PI * freq * (i / SAMPLE_RATE)) * Math.pow(1.0 - t, 1.8) * 0.85;
+                    double val = (leatherCrack + sandThump) * vol;
+                    buf[i] = (byte) Math.max(-127, Math.min(127, val * 127.0));
+                }
+                writeBuffer(format, buf);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Subtle metallic swivel & hanging chain clink when a heavy bag swings strongly. */
+    public static void playBagChain() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> playMetallicClangSync(1960, 72, 0.085));
+    }
+
+    /** Fast air-snap whoosh for boxing jabs, hooks, uppercuts, and evasive head slips. */
+    public static void playGloveWhoosh() {
+        if (muted) return;
+        AUDIO_POOL.submit(() -> {
+            try {
+                AudioFormat format = new AudioFormat(SAMPLE_RATE, 8, 1, true, false);
+                int durationMs = 75;
+                int numSamples = (int) ((durationMs / 1000.0) * SAMPLE_RATE);
+                byte[] buf = new byte[numSamples];
+                java.util.Random rng = new java.util.Random(System.nanoTime());
+                for (int i = 0; i < numSamples; i++) {
+                    double t = (double) i / numSamples;
+                    double env = Math.sin(t * Math.PI) * (1.0 - 0.35 * t);
+                    double val = (rng.nextDouble() * 2.0 - 1.0) * env * 0.14;
+                    buf[i] = (byte) Math.max(-127, Math.min(127, val * 127.0));
+                }
+                writeBuffer(format, buf);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Metallic brass boxing ring bell (1 ring for round start, 2-3 rings for round end). */
+    public static void playRingBell(int strikes) {
+        if (muted) return;
+        int count = Math.max(1, Math.min(3, strikes));
+        AUDIO_POOL.submit(() -> {
+            for (int c = 0; c < count; c++) {
+                playMetallicClangSync(1040, 220, 0.24);
+                try {
+                    Thread.sleep(70);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+        });
+    }
+
     private static void playTone(double startFreq, double endFreq, int durationMs, double volume) {
         if (muted) return;
         AUDIO_POOL.submit(() -> playSync(startFreq, endFreq, durationMs, volume));

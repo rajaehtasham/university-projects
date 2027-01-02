@@ -69,6 +69,7 @@ public class ExerciseInteractionManager {
             new StationBinding("HeavyBag_1", ExerciseType.BOXING_BAG, GymZoneBuilder.toWorldX(1280), GymZoneBuilder.toWorldZ(610), 2.4f),
             new StationBinding("HeavyBag_2", ExerciseType.BOXING_BAG, GymZoneBuilder.toWorldX(1420), GymZoneBuilder.toWorldZ(610), 2.4f),
             // Indoor Strength & Cardio Challenge Stations
+            new StationBinding("PecDeckMachine_1", ExerciseType.PEC_DECK, 13.4f, -9.5f, 2.5f),
             new StationBinding("ShoulderPressMachine_1", ExerciseType.SHOULDER_PRESS, 11.2f, -2.5f, 2.4f),
             new StationBinding("Treadmill_1", ExerciseType.TREADMILL_RUN, GymZoneBuilder.toWorldX(110), GymZoneBuilder.toWorldZ(680), 2.3f),
             new StationBinding("Treadmill_2", ExerciseType.TREADMILL_RUN, GymZoneBuilder.toWorldX(215), GymZoneBuilder.toWorldZ(680), 2.3f),
@@ -114,7 +115,8 @@ public class ExerciseInteractionManager {
         controllers.put(ExerciseType.BARBELL_SQUAT, new SquatController());
         controllers.put(ExerciseType.BARBELL_DEADLIFT, new DeadliftController());
         controllers.put(ExerciseType.DUMBBELL_BICEP_CURL, new BicepCurlController());
-        controllers.put(ExerciseType.BOXING_BAG, new HeavyBagController());
+        controllers.put(ExerciseType.BOXING_BAG, new HeavyBagController(assetManager));
+        controllers.put(ExerciseType.PEC_DECK, new PecDeckController());
         controllers.put(ExerciseType.SHOULDER_PRESS, new CardioAndMachineController(ExerciseType.SHOULDER_PRESS));
         controllers.put(ExerciseType.TREADMILL_RUN, new CardioAndMachineController(ExerciseType.TREADMILL_RUN));
         controllers.put(ExerciseType.SPIN_CYCLING, new CardioAndMachineController(ExerciseType.SPIN_CYCLING));
@@ -153,6 +155,18 @@ public class ExerciseInteractionManager {
 
     public ExerciseType getActiveType() {
         return activeController != null ? activeController.getType() : null;
+    }
+
+    public boolean isBoxingBagActive() {
+        return state != ExerciseState.IDLE && activeController instanceof HeavyBagController;
+    }
+
+    public HeavyBagController getActiveHeavyBagController() {
+        return (activeController instanceof HeavyBagController hb && state != ExerciseState.IDLE) ? hb : null;
+    }
+
+    public PecDeckController getActivePecDeckController() {
+        return (activeController instanceof PecDeckController pd && state != ExerciseState.IDLE) ? pd : null;
     }
 
     public String getActiveStationName() {
@@ -274,7 +288,7 @@ public class ExerciseInteractionManager {
 
         activeController.begin(activeStationNode, nearest.getPosition(), player, model, props, worldRoot);
         switch (nearest.getType()) {
-            case BENCH_PRESS -> SoundFX.playBenchAdjust();
+            case BENCH_PRESS, PEC_DECK -> SoundFX.playBenchAdjust();
             case BARBELL_SQUAT, BARBELL_DEADLIFT -> SoundFX.playPlateClang();
             case DUMBBELL_BICEP_CURL, SHOULDER_PRESS -> SoundFX.playDumbbellRack();
             case BOXING_BAG -> SoundFX.playPunch();
@@ -323,7 +337,9 @@ public class ExerciseInteractionManager {
                 activeController.updatePose(state, 0f, 0f, tpf, player, model, props);
             }
             case POSITIONING -> {
-                float duration = 0.65f;
+                ExerciseType t = activeController.getType();
+                float duration = (t == ExerciseType.BENCH_PRESS) ? 0.90f
+                        : (t == ExerciseType.PEC_DECK ? 0.85f : 0.65f);
                 float p = Math.min(1f, stateTimer / duration);
                 activeController.updatePose(state, p, 0f, tpf, player, model, props);
                 if (p >= 1f) {
@@ -332,7 +348,9 @@ public class ExerciseInteractionManager {
                 }
             }
             case READY -> {
-                float duration = 0.35f;
+                ExerciseType t = activeController.getType();
+                float duration = (t == ExerciseType.BENCH_PRESS) ? 0.85f
+                        : (t == ExerciseType.PEC_DECK ? 0.45f : 0.35f);
                 float p = Math.min(1f, stateTimer / duration);
                 activeController.updatePose(state, p, 0f, tpf, player, model, props);
                 if (p >= 1f) {
@@ -365,7 +383,7 @@ public class ExerciseInteractionManager {
                 activeController.updatePose(state, 0f, repProgress, tpf, player, model, props);
             }
             case COMPLETING -> {
-                float duration = 0.35f;
+                float duration = activeController.getType() == ExerciseType.PEC_DECK ? 0.55f : 0.35f;
                 float p = Math.min(1f, stateTimer / duration);
                 activeController.updatePose(state, p, 0f, tpf, player, model, props);
                 if (p >= 1f) {
@@ -411,7 +429,8 @@ public class ExerciseInteractionManager {
         switch (type) {
             case BENCH_PRESS, BARBELL_SQUAT, BARBELL_DEADLIFT -> SoundFX.playBenchPressEffort(currentReps % 3 == 0);
             case DUMBBELL_BICEP_CURL, SHOULDER_PRESS -> SoundFX.playDumbbellRack();
-            case BOXING_BAG -> SoundFX.playHeavyHit();
+            case PEC_DECK -> SoundFX.playCableMachineSlide();
+            case BOXING_BAG -> SoundFX.playRepGood();
             case PULL_UPS, DIPS, PUSH_UPS, BODYWEIGHT_SQUATS -> SoundFX.playCalisthenicsEffort();
             case TREADMILL_RUN, SPIN_CYCLING, PLANKS -> SoundFX.playRepGood();
         }

@@ -2,6 +2,7 @@ package com.irontitan.jme;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -124,57 +125,80 @@ public final class GymPosterSystem {
             float posterH = cfg.posterHeight;
             float posterW = posterH * aspect;
 
+            // Group placed safely proud of wall & dado trim (wall rail protrudes 0.020m; poster sits +0.015m further out)
             Node group = new Node("Poster_" + cfg.id);
-            group.setLocalTranslation(cfg.x, cfg.y, cfg.z);
+            float wallOutX = FastMath.sin(cfg.rotY) * 0.015f;
+            float wallOutZ = FastMath.cos(cfg.rotY) * 0.015f;
+            group.setLocalTranslation(cfg.x + wallOutX, cfg.y, cfg.z + wallOutZ);
             group.setLocalRotation(new Quaternion().fromAngleAxis(cfg.rotY, Vector3f.UNIT_Y));
 
-            // Recessed architectural gallery frame (backing + crisp raised 4-sided metallic bezel)
+            // Recessed architectural gallery frame: backing sits cleanly 26mm behind the photo quad (zero z-fighting!)
             float fw = posterW + 0.14f;
             float fh = posterH + 0.14f;
-            Geometry backGeo = new Geometry(cfg.id + "_Back", new Box(fw * 0.5f, fh * 0.5f, 0.014f));
+            Geometry backGeo = new Geometry(cfg.id + "_Back", new Box(fw * 0.5f, fh * 0.5f, 0.010f));
+            backGeo.setLocalTranslation(0f, 0f, -0.012f); // Front face at z = -0.002f
             backGeo.setMaterial(frameMat);
             group.attachChild(backGeo);
 
             float border = 0.045f;
-            addBezel(group, cfg.id + "_Top", fw, border, 0.036f, 0f, fh * 0.5f - border * 0.5f, 0.014f, frameMat);
-            addBezel(group, cfg.id + "_Bot", fw, border, 0.036f, 0f, -fh * 0.5f + border * 0.5f, 0.014f, frameMat);
-            addBezel(group, cfg.id + "_L", border, fh, 0.036f, -fw * 0.5f + border * 0.5f, 0f, 0.014f, frameMat);
-            addBezel(group, cfg.id + "_R", border, fh, 0.036f, fw * 0.5f - border * 0.5f, 0f, 0.014f, frameMat);
+            addBezel(group, cfg.id + "_Top", fw, border, 0.042f, 0f, fh * 0.5f - border * 0.5f, 0.012f, frameMat);
+            addBezel(group, cfg.id + "_Bot", fw, border, 0.042f, 0f, -fh * 0.5f + border * 0.5f, 0.012f, frameMat);
+            addBezel(group, cfg.id + "_L", border, fh, 0.042f, -fw * 0.5f + border * 0.5f, 0f, 0.012f, frameMat);
+            addBezel(group, cfg.id + "_R", border, fh, 0.042f, fw * 0.5f - border * 0.5f, 0f, 0.012f, frameMat);
 
             // Actual upscaled + sharpened photo (exact original proportions) with satin PBR sheen
-            // + subtle self-illumination so it responds naturally to gym light while staying vividly readable
+            // + subtle self-illumination; 26mm ahead of backing + polygon offset prevents any depth flicker
             Texture2D photoTex = GymTextureGenerator.toPosterTexture(img);
             Geometry photoGeo = new Geometry(cfg.id + "_Photo", new Quad(posterW, posterH));
-            photoGeo.setLocalTranslation(-posterW * 0.5f, -posterH * 0.5f, 0.022f);
+            photoGeo.setLocalTranslation(-posterW * 0.5f, -posterH * 0.5f, 0.024f);
             Material photoMat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
             photoMat.setTexture("BaseColorMap", photoTex);
-            photoMat.setColor("BaseColor", new ColorRGBA(0.86f, 0.86f, 0.86f, 1f));
+            photoMat.setColor("BaseColor", new ColorRGBA(0.88f, 0.88f, 0.88f, 1f));
             photoMat.setFloat("Metallic", 0.02f);
             photoMat.setFloat("Roughness", 0.34f); // Satin framed print with gentle overhead glare
             photoMat.setTexture("EmissiveMap", photoTex);
-            photoMat.setColor("Emissive", new ColorRGBA(0.24f, 0.24f, 0.24f, 1f));
+            photoMat.setColor("Emissive", new ColorRGBA(0.26f, 0.26f, 0.26f, 1f));
             photoMat.setFloat("EmissivePower", 1.0f);
             photoMat.setFloat("EmissiveIntensity", 1.0f);
             photoMat.setBoolean("UseSpecularAA", true);
+            photoMat.getAdditionalRenderState().setDepthTest(true);
+            photoMat.getAdditionalRenderState().setDepthWrite(true);
+            photoMat.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Off);
+            photoMat.getAdditionalRenderState().setPolyOffset(-1.0f, -1.0f);
             photoGeo.setMaterial(photoMat);
             photoGeo.setShadowMode(ShadowMode.Receive);
             group.attachChild(photoGeo);
 
-            // Bold high-contrast header plaque above frame (never overlapping the photo, zero z-fighting!)
-            float headerW = Math.max(posterW + 0.55f, 2.48f);
-            float headerH = 0.62f;
+            // Modern 4:1 architectural header plaque above frame (exact 4:1 ratio matches 2048x512 -> zero stretch!
+            // Clamped <= 2.52m so every header clears adjacent pilasters; 4-bar bezel + recessed backing = zero z-fighting!)
+            float headerW = Math.min(Math.max(posterW + 0.42f, 2.40f), 2.52f);
+            float headerH = headerW * 0.25f;
+            float headerCenterY = posterH * 0.5f + 0.14f + headerH * 0.5f;
             Texture2D headerTex = GymTextureGenerator.createPosterHeaderTexture(cfg.personalityName, cfg.quote, cfg.accentColor);
-            Geometry headerFrame = new Geometry(cfg.id + "_HeaderFrame",
-                    new Box((headerW + 0.06f) * 0.5f, (headerH + 0.06f) * 0.5f, 0.010f));
-            headerFrame.setLocalTranslation(0f, posterH * 0.5f + 0.14f + headerH * 0.5f, 0.006f);
-            headerFrame.setMaterial(frameMat);
-            group.attachChild(headerFrame);
+
+            float hfw = headerW + 0.08f;
+            float hfh = headerH + 0.08f;
+            Geometry headerBack = new Geometry(cfg.id + "_HeaderBack",
+                    new Box(hfw * 0.5f, hfh * 0.5f, 0.008f));
+            headerBack.setLocalTranslation(0f, headerCenterY, -0.012f); // Front face at z = -0.004f (30mm behind quad!)
+            headerBack.setMaterial(frameMat);
+            group.attachChild(headerBack);
+
+            float hBorder = 0.032f;
+            addBezel(group, cfg.id + "_HTop", hfw, hBorder, 0.036f, 0f, headerCenterY + hfh * 0.5f - hBorder * 0.5f, 0.010f, frameMat);
+            addBezel(group, cfg.id + "_HBot", hfw, hBorder, 0.036f, 0f, headerCenterY - hfh * 0.5f + hBorder * 0.5f, 0.010f, frameMat);
+            addBezel(group, cfg.id + "_HL", hBorder, hfh, 0.036f, -hfw * 0.5f + hBorder * 0.5f, headerCenterY, 0.010f, frameMat);
+            addBezel(group, cfg.id + "_HR", hBorder, hfh, 0.036f, hfw * 0.5f - hBorder * 0.5f, headerCenterY, 0.010f, frameMat);
 
             Geometry headerGeo = new Geometry(cfg.id + "_Header", new Quad(headerW, headerH));
-            headerGeo.setLocalTranslation(-headerW * 0.5f, posterH * 0.5f + 0.14f, 0.028f);
+            headerGeo.setLocalTranslation(-headerW * 0.5f, posterH * 0.5f + 0.14f, 0.026f);
             Material headerMat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
             headerMat.setTexture("ColorMap", headerTex);
-            headerMat.setColor("Color", new ColorRGBA(0.92f, 0.92f, 0.92f, 1f));
+            headerMat.setColor("Color", new ColorRGBA(0.95f, 0.95f, 0.95f, 1f));
+            headerMat.getAdditionalRenderState().setDepthTest(true);
+            headerMat.getAdditionalRenderState().setDepthWrite(true);
+            headerMat.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Off);
+            headerMat.getAdditionalRenderState().setPolyOffset(-1.0f, -1.0f);
             headerGeo.setMaterial(headerMat);
             headerGeo.setShadowMode(ShadowMode.Off);
             group.attachChild(headerGeo);

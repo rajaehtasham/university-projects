@@ -158,18 +158,58 @@ public class CharacterAssetManager {
         });
     }
 
+    /**
+     * Cached shirtless anatomical skin PBR material matching the character's exact skin tone,
+     * facial shading, micro-pore normals, and muscle definition without upper-torso dark lining.
+     */
+    public Material getShirtlessBodyMaterial(BodyType bodyType,
+                                             MuscleDefinition muscleDef,
+                                             SkinTone skinTone) {
+        String key = "SHIRTLESS_" + bodyType.name() + "_" + muscleDef.name() + "_" + skinTone.name();
+        return bodyMaterialCache.computeIfAbsent(key, k -> {
+            Material mat = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+
+            Mesh origMesh = getOriginalBodyMesh(bodyType);
+            BakedTextures baked = GymClothingTextureBaker.bakeCharacterSkinAndUnderlayer(
+                    origMesh, bodyType, skinTone, true
+            );
+
+            mat.setTexture("BaseColorMap", baked.baseColorMap);
+            mat.setTexture("NormalMap", baked.normalMap);
+            mat.setFloat("NormalType", 1.0f);
+            mat.setFloat("NormalScale", Math.max(1.06f, muscleDef.getNormalIntensity() * 1.12f));
+            mat.setTexture("MetallicRoughnessMap", baked.metallicRoughnessMap);
+            mat.setBoolean("AoPackedInMRMap", true);
+            mat.setFloat("AoStrength", 0.72f);
+            mat.setColor("BaseColor", ColorRGBA.White);
+            mat.setFloat("Metallic", 1.0f);
+            mat.setFloat("Roughness", 1.0f);
+            mat.setBoolean("UseSpecularAA", true);
+            mat.setBoolean("HorizonFade", true);
+            return mat;
+        });
+    }
+
     public Material getUpperGarmentMaterial(UpperGarment style, ColorRGBA primary, ColorRGBA accent) {
-        String key = "UP_" + style.name() + "_" + colorKey(primary) + "_" + colorKey(accent);
+        return getUpperGarmentMaterial(style, primary, accent, false);
+    }
+
+    public Material getUpperGarmentMaterial(UpperGarment style, ColorRGBA primary, ColorRGBA accent, boolean heroHighRes) {
+        String key = "UP_" + (heroHighRes ? "HD_" : "") + style.name() + "_" + colorKey(primary) + "_" + colorKey(accent);
         return garmentMaterialCache.computeIfAbsent(key, k -> {
-            PbrTextureSet tex = GarmentTextureGenerator.createUpperGarmentTextures(style, primary, accent);
+            PbrTextureSet tex = GarmentTextureGenerator.createUpperGarmentTextures(style, primary, accent, heroHighRes);
             return buildGarmentMaterial(tex);
         });
     }
 
     public Material getLowerGarmentMaterial(LowerGarment style, ColorRGBA primary, ColorRGBA accent) {
-        String key = "LOW_" + style.name() + "_" + colorKey(primary) + "_" + colorKey(accent);
+        return getLowerGarmentMaterial(style, primary, accent, false);
+    }
+
+    public Material getLowerGarmentMaterial(LowerGarment style, ColorRGBA primary, ColorRGBA accent, boolean heroHighRes) {
+        String key = "LOW_" + (heroHighRes ? "HD_" : "") + style.name() + "_" + colorKey(primary) + "_" + colorKey(accent);
         return garmentMaterialCache.computeIfAbsent(key, k -> {
-            PbrTextureSet tex = GarmentTextureGenerator.createLowerGarmentTextures(style, primary, accent);
+            PbrTextureSet tex = GarmentTextureGenerator.createLowerGarmentTextures(style, primary, accent, heroHighRes);
             return buildGarmentMaterial(tex);
         });
     }
@@ -278,13 +318,13 @@ public class CharacterAssetManager {
             });
         }
 
-        // Enhanced glTF sculpted hairstyles & beards: natural strand roughness + AO breakup (zero plastic glare!)
+        // Enhanced glTF sculpted hairstyles & beards: physically gamma-calibrated linear tint + 512px strand MR/AO!
         boolean useHair2 = (style == HairStyle.LONG || style == HairStyle.BUNS || style == HairStyle.BUZZED_FEMALE);
         boolean isBuzzedOrBeard = (style == HairStyle.BUZZED || style == HairStyle.BUZZED_FEMALE || style == HairStyle.BEARD);
         ColorRGBA calibrated = new ColorRGBA(
-                Math.min(1f, hairColor.r * 1.32f + 0.03f),
-                Math.min(1f, hairColor.g * 1.32f + 0.025f),
-                Math.min(1f, hairColor.b * 1.32f + 0.02f),
+                FastMath.clamp(FastMath.pow(FastMath.clamp(hairColor.r, 0f, 1f), 1.65f) * 1.38f + 0.018f, 0.018f, 1.0f),
+                FastMath.clamp(FastMath.pow(FastMath.clamp(hairColor.g, 0f, 1f), 1.65f) * 1.34f + 0.014f, 0.014f, 0.98f),
+                FastMath.clamp(FastMath.pow(FastMath.clamp(hairColor.b, 0f, 1f), 1.65f) * 1.30f + 0.010f, 0.010f, 0.96f),
                 1f
         );
         String key = (useHair2 ? "H2_" : "H1_") + (isBuzzedOrBeard ? "BZ_" : "LN_") + colorKey(calibrated);
@@ -299,13 +339,13 @@ public class CharacterAssetManager {
             mat.setTexture("BaseColorMap", baseMap);
             mat.setTexture("NormalMap", normMap);
             mat.setFloat("NormalType", 1.0f);
-            mat.setFloat("NormalScale", isBuzzedOrBeard ? 1.35f : 1.25f);
+            mat.setFloat("NormalScale", isBuzzedOrBeard ? 1.45f : 1.35f);
             mat.setTexture("MetallicRoughnessMap", getOrCreateGltfHairMRMap());
             mat.setBoolean("AoPackedInMRMap", true);
-            mat.setFloat("AoStrength", 0.55f);
+            mat.setFloat("AoStrength", 0.72f);
             mat.setColor("BaseColor", calibrated);
-            mat.setFloat("Metallic", 0.03f);
-            mat.setFloat("Roughness", isBuzzedOrBeard ? 0.88f : 0.78f);
+            mat.setFloat("Metallic", 1.0f);
+            mat.setFloat("Roughness", isBuzzedOrBeard ? 1.05f : 0.95f);
             mat.setBoolean("UseSpecularAA", true);
             mat.setBoolean("HorizonFade", true);
             mat.getAdditionalRenderState().setFaceCullMode(FaceCullMode.Off);
@@ -440,6 +480,16 @@ public class CharacterAssetManager {
                     b = FastMath.interpolateLinear(limbalFeather, 134f, b);
                 }
 
+                // Subtle dual corneal specular catchlight (brings close-up eyes vividly to life!)
+                float c1dx = dx - 0.13f, c1dy = dy + 0.15f;
+                float catch1 = (float) Math.exp(-(c1dx * c1dx + c1dy * c1dy) / 0.0028f);
+                float c2dx = dx + 0.16f, c2dy = dy - 0.14f;
+                float catch2 = (float) Math.exp(-(c2dx * c2dx + c2dy * c2dy) / 0.0014f) * 0.42f;
+                float catchTot = FastMath.clamp(catch1 * 0.85f + catch2, 0f, 0.90f);
+                r = FastMath.interpolateLinear(catchTot, r, 252f);
+                g = FastMath.interpolateLinear(catchTot, g, 253f);
+                b = FastMath.interpolateLinear(catchTot, b, 255f);
+
                 buf.put((byte) clampByte(r));
                 buf.put((byte) clampByte(g));
                 buf.put((byte) clampByte(b));
@@ -460,17 +510,25 @@ public class CharacterAssetManager {
         if (sharedGltfHairMRMap != null) {
             return sharedGltfHairMRMap;
         }
-        int size = 256;
+        int size = 512;
         ByteBuffer buf = BufferUtils.createByteBuffer(size * size * 4);
         Random rng = new Random(6061);
         for (int y = 0; y < size; y++) {
+            float v = y / (float) (size - 1);
+            // Natural silk anisotropic highlight band across mid-length hair + deeper roots
+            float sheenBand = (float) Math.exp(-Math.pow((v - 0.44f) / 0.22f, 2.0));
+            float rootDepth = 0.68f + 0.32f * FastMath.clamp(v / 0.24f, 0f, 1f);
             for (int x = 0; x < size; x++) {
-                float strand = FastMath.sin(x * 0.55f + FastMath.sin(y * 0.08f) * 2.0f) * 0.5f + 0.5f;
-                float ao = 0.72f + 0.28f * strand;
-                float rough = FastMath.clamp(0.54f + (1f - strand) * 0.16f + (rng.nextFloat() - 0.5f) * 0.06f, 0.44f, 0.78f);
+                float u = x / (float) size;
+                float clump = FastMath.sin(u * FastMath.TWO_PI * 24f + FastMath.sin(v * 9.0f) * 1.4f) * 0.5f + 0.5f;
+                float fineFiber = FastMath.sin(u * FastMath.TWO_PI * 118f + v * 6.0f) * 0.5f + 0.5f;
+                float strand = clump * 0.62f + fineFiber * 0.38f;
+                float ao = FastMath.clamp(rootDepth * (0.64f + 0.36f * strand), 0.42f, 1.0f);
+                float rough = FastMath.clamp(0.56f - sheenBand * 0.14f + (1f - strand) * 0.16f
+                        + (rng.nextFloat() - 0.5f) * 0.04f, 0.34f, 0.78f);
                 buf.put((byte) clampByte(ao * 255f));
                 buf.put((byte) clampByte(rough * 255f));
-                buf.put((byte) 8);
+                buf.put((byte) 10);
                 buf.put((byte) 255);
             }
         }

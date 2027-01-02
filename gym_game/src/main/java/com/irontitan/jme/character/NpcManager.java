@@ -25,6 +25,8 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.Camera.FrustumIntersect;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -366,20 +368,29 @@ public class NpcManager {
         return ambientSubtitleText;
     }
 
-    /** Backwards-compatible update overload. */
+    /** Backwards-compatible update overloads. */
     public void update(float tpf, GymCollisionWorld collision, Vector3f playerPos) {
-        update(tpf, collision, playerPos, false, null);
+        update(tpf, collision, playerPos, false, null, null);
     }
 
-    /**
-     * Full Phase 4 update tick: syncs player station reservations, manages dynamic entrance spawning,
-     * updates entrance glass doors, runs LOD-tiered autonomous AI, and smoothly steps animations.
-     */
     public void update(float tpf,
                        GymCollisionWorld collision,
                        Vector3f playerPos,
                        boolean playerExercising,
                        String playerActiveStationName) {
+        update(tpf, collision, playerPos, playerExercising, playerActiveStationName, null);
+    }
+
+    /**
+     * Phase 8 Frustum-Aware & LOD-Tiered NPC update tick: syncs player reservations, runs autonomous AI,
+     * and smoothly throttles off-screen/distant NPC skeletal updates while keeping nearby & reflected NPCs at full rate.
+     */
+    public void update(float tpf,
+                       GymCollisionWorld collision,
+                       Vector3f playerPos,
+                       boolean playerExercising,
+                       String playerActiveStationName,
+                       Camera mainCam) {
         gameTime += tpf;
         reservations.syncPlayerStation(playerActiveStationName);
 
@@ -480,11 +491,22 @@ public class NpcManager {
 
             applyTransform(agent);
 
-            // Animation update (far NPCs update every 2nd frame with accumulated dt -> identical speed, half skinning cost)
-            if ("FAR".equals(agent.lodLabel)) {
+            // Frustum + distance skeletal animation throttling (zero quality loss for visible/nearby/mirror NPCs!)
+            boolean offScreenFar = false;
+            if (mainCam != null && distToPlayer > 7.5f && agent.instance.getRootNode().getWorldBound() != null) {
+                offScreenFar = (mainCam.contains(agent.instance.getRootNode().getWorldBound()) == FrustumIntersect.Outside);
+            }
+
+            if (offScreenFar) {
+                agent.animAccum += tpf;
+                if (agent.animAccum >= 0.12f) {
+                    agent.instance.getAnimController().update(agent.animAccum);
+                    agent.animAccum = 0f;
+                }
+            } else if ("FAR".equals(agent.lodLabel)) {
                 agent.animAccum += tpf;
                 agent.frameToggle++;
-                if ((agent.frameToggle & 1) == 0) {
+                if ((agent.frameToggle % 3) == 0) {
                     agent.instance.getAnimController().update(agent.animAccum);
                     agent.animAccum = 0f;
                 }
@@ -1445,6 +1467,32 @@ public class NpcManager {
             anim.clearHeadLookTarget();
             return;
         }
+
+        // Trainers carrying their training diary (e.g. Coach Maya) naturally read the diary,
+        // briefly glance up at the nearby player, and return attention to the diary!
+        boolean holdingDiary = agent.definition.getNpcRole() == NpcRole.TRAINER
+                && agent.exerciseRunner.isHoldingClipboard()
+                && agent.state != NpcState.WALKING;
+        if (holdingDiary) {
+            float phaseOffset = Math.abs(agent.definition.getId().hashCode() % 13) * 0.5f;
+            float glanceCycle = (gameTime + phaseOffset) % 7.2f;
+            boolean playerInRange = distToPlayer < Math.max(config.playerNoticeDistance, 7.0f);
+            boolean glanceAtPlayer = playerInRange && (glanceCycle < 2.6f || distToPlayer < 2.4f);
+            if (glanceAtPlayer) {
+                float dx = playerPos.x - agent.position.x;
+                float dz = playerPos.z - agent.position.z;
+                float desiredYaw = FastMath.atan2(dx, dz);
+                float relYaw = normalizeAngle(desiredYaw - agent.facingYaw);
+                if (Math.abs(relYaw) < 1.35f) {
+                    anim.setHeadLookTarget(relYaw * 0.72f, -0.02f);
+                    return;
+                }
+            }
+            // Return gaze smoothly down-left toward the diary cradled in hand_l
+            anim.setHeadLookTarget(0.18f, 0.26f);
+            return;
+        }
+
         if (distToPlayer < config.playerNoticeDistance) {
             // Personality influences whether NPC glances at passing player or keeps eyes ahead
             boolean shouldLook = (agent.definition.getPersonality().getGreetPlayerChance() >= 0.45f)

@@ -2,8 +2,9 @@ MaterialDef PlanarMirror {
     MaterialParameters {
         Texture2D ReflectionMap
         Matrix4 MirrorViewProj
-        Color MirrorTint : 0.90 0.94 0.96 1.0
-        Float Reflectivity : 0.88
+        Vector2 TexelSize : 0.0006 0.0010
+        Color MirrorTint : 0.96 0.98 0.99 1.0
+        Float Reflectivity : 0.95
     }
 
     Technique {

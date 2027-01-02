@@ -23,13 +23,14 @@ import java.util.Map;
  */
 public final class GarmentTextureGenerator {
 
-    private static final int GARMENT_SIZE = 512;
+    private static final int NPC_GARMENT_SIZE = 512;
+    private static final int HERO_GARMENT_SIZE = 1024;
     private static final int SNEAKER_SIZE = 512;
 
-    private static final Map<UpperGarment, Texture2D> UPPER_NORM_CACHE = new EnumMap<>(UpperGarment.class);
-    private static final Map<UpperGarment, Texture2D> UPPER_MR_CACHE = new EnumMap<>(UpperGarment.class);
-    private static final Map<LowerGarment, Texture2D> LOWER_NORM_CACHE = new EnumMap<>(LowerGarment.class);
-    private static final Map<LowerGarment, Texture2D> LOWER_MR_CACHE = new EnumMap<>(LowerGarment.class);
+    private static final Map<String, Texture2D> UPPER_NORM_CACHE = new java.util.HashMap<>();
+    private static final Map<String, Texture2D> UPPER_MR_CACHE = new java.util.HashMap<>();
+    private static final Map<String, Texture2D> LOWER_NORM_CACHE = new java.util.HashMap<>();
+    private static final Map<String, Texture2D> LOWER_MR_CACHE = new java.util.HashMap<>();
     private static Texture2D sharedSneakerNorm;
     private static Texture2D sharedSneakerMR;
 
@@ -49,8 +50,13 @@ public final class GarmentTextureGenerator {
     }
 
     public static PbrTextureSet createUpperGarmentTextures(UpperGarment style, ColorRGBA primary, ColorRGBA accent) {
-        int size = GARMENT_SIZE;
-        boolean needAux = !UPPER_NORM_CACHE.containsKey(style);
+        return createUpperGarmentTextures(style, primary, accent, false);
+    }
+
+    public static PbrTextureSet createUpperGarmentTextures(UpperGarment style, ColorRGBA primary, ColorRGBA accent, boolean heroHighRes) {
+        int size = heroHighRes ? HERO_GARMENT_SIZE : NPC_GARMENT_SIZE;
+        String cacheKey = style.name() + "_" + size;
+        boolean needAux = !UPPER_NORM_CACHE.containsKey(cacheKey);
         ByteBuffer baseBuf = BufferUtils.createByteBuffer(size * size * 4);
         ByteBuffer normBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
         ByteBuffer mrBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
@@ -160,6 +166,31 @@ public final class GarmentTextureGenerator {
                         ao *= 0.64f;
                         nx += 0.26f;
                     }
+
+                    // Breathable technical micro-mesh side rib ventilation panels (adds authentic pro-sportswear depth!)
+                    if (Math.abs(u - 0.50f) < 0.042f && v > 0.12f && v < 0.72f) {
+                        int mx = x % 6;
+                        int my = (y + ((x / 6) % 2) * 3) % 6;
+                        boolean pore = (mx == 2 || mx == 3) && (my == 2 || my == 3);
+                        shade *= pore ? 0.80f : 0.96f;
+                        ao *= pore ? 0.76f : 0.96f;
+                        rough = 0.86f;
+                    }
+
+                    // Embroidered athletic chevron emblem on left chest of jacket
+                    if (isFrontPanel && u > 0.312f && u < 0.348f && v > 0.678f && v < 0.716f) {
+                        float ex = (u - 0.330f) / 0.018f;
+                        float ey = (v - 0.697f) / 0.019f;
+                        boolean shield = Math.abs(ey - Math.abs(ex) * 0.52f + 0.16f) < 0.22f && Math.abs(ex) < 0.85f;
+                        boolean bar = Math.abs(ey - 0.50f) < 0.15f && Math.abs(ex) < 0.72f;
+                        if (shield || bar) {
+                            r = lerp(r, accent.r, 0.92f);
+                            g = lerp(g, accent.g, 0.92f);
+                            b = lerp(b, accent.b, 0.92f);
+                            rough = 0.44f;
+                            shade = 1.08f;
+                        }
+                    }
                 } else {
                     // Fitted T-shirt / Compression Top / Athletic Tank:
                     // Double-stitched waist hem + ribbed collar binding
@@ -212,15 +243,20 @@ public final class GarmentTextureGenerator {
         if (needAux) {
             normBuf.flip();
             mrBuf.flip();
-            UPPER_NORM_CACHE.put(style, makeTex(normBuf, size, ColorSpace.Linear));
-            UPPER_MR_CACHE.put(style, makeTex(mrBuf, size, ColorSpace.Linear));
+            UPPER_NORM_CACHE.put(cacheKey, makeTex(normBuf, size, ColorSpace.Linear));
+            UPPER_MR_CACHE.put(cacheKey, makeTex(mrBuf, size, ColorSpace.Linear));
         }
-        return new PbrTextureSet(baseTex, UPPER_NORM_CACHE.get(style), UPPER_MR_CACHE.get(style));
+        return new PbrTextureSet(baseTex, UPPER_NORM_CACHE.get(cacheKey), UPPER_MR_CACHE.get(cacheKey));
     }
 
     public static PbrTextureSet createLowerGarmentTextures(LowerGarment style, ColorRGBA primary, ColorRGBA accent) {
-        int size = GARMENT_SIZE;
-        boolean needAux = !LOWER_NORM_CACHE.containsKey(style);
+        return createLowerGarmentTextures(style, primary, accent, false);
+    }
+
+    public static PbrTextureSet createLowerGarmentTextures(LowerGarment style, ColorRGBA primary, ColorRGBA accent, boolean heroHighRes) {
+        int size = heroHighRes ? HERO_GARMENT_SIZE : NPC_GARMENT_SIZE;
+        String cacheKey = style.name() + "_" + size;
+        boolean needAux = !LOWER_NORM_CACHE.containsKey(cacheKey);
         ByteBuffer baseBuf = BufferUtils.createByteBuffer(size * size * 4);
         ByteBuffer normBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
         ByteBuffer mrBuf = needAux ? BufferUtils.createByteBuffer(size * size * 4) : null;
@@ -305,10 +341,10 @@ public final class GarmentTextureGenerator {
         if (needAux) {
             normBuf.flip();
             mrBuf.flip();
-            LOWER_NORM_CACHE.put(style, makeTex(normBuf, size, ColorSpace.Linear));
-            LOWER_MR_CACHE.put(style, makeTex(mrBuf, size, ColorSpace.Linear));
+            LOWER_NORM_CACHE.put(cacheKey, makeTex(normBuf, size, ColorSpace.Linear));
+            LOWER_MR_CACHE.put(cacheKey, makeTex(mrBuf, size, ColorSpace.Linear));
         }
-        return new PbrTextureSet(baseTex, LOWER_NORM_CACHE.get(style), LOWER_MR_CACHE.get(style));
+        return new PbrTextureSet(baseTex, LOWER_NORM_CACHE.get(cacheKey), LOWER_MR_CACHE.get(cacheKey));
     }
 
     public static PbrTextureSet createSneakerUpperTextures(ColorRGBA primary, ColorRGBA accent) {
@@ -387,11 +423,13 @@ public final class GarmentTextureGenerator {
     }
 
     private static float computeAthleticWeave(int x, int y, float strength) {
-        int diag = (x + y) & 3;
-        int cross = (x - y) & 3;
-        float fine = (diag < 2 ? 0.48f : -0.48f) + (cross == 0 ? 0.34f : -0.14f);
-        float micro = (((x & 1) ^ (y & 1)) == 0 ? 0.18f : -0.18f);
-        return (fine * 0.72f + micro * 0.28f) * 0.55f * strength;
+        // Refined moire-free micro-pique technical dry-fit knit pattern (crisp up close, clean at distance!)
+        float wX = (float) Math.sin(x * 1.5707963);
+        float wY = (float) Math.sin(y * 1.5707963 + ((x & 2) != 0 ? 1.5707963 : 0.0));
+        float knit = wX * wY * 0.62f;
+        int hash = ((x * 73856093) ^ (y * 19349663)) & 255;
+        float grain = (hash / 255.0f - 0.5f) * 0.36f;
+        return (knit * 0.68f + grain * 0.32f) * 0.42f * strength;
     }
 
     private static PbrTextureSet packSet(ByteBuffer baseBuf, ByteBuffer normBuf, ByteBuffer mrBuf, int size) {
@@ -408,6 +446,9 @@ public final class GarmentTextureGenerator {
     private static Texture2D makeTex(ByteBuffer buf, int size, ColorSpace space) {
         Image jmeImg = new Image(Image.Format.RGBA8, size, size, buf, null, space);
         MipMapGenerator.generateMipMaps(jmeImg);
+        if (jmeImg.getData(0) != buf) {
+            BufferUtils.destroyDirectBuffer(buf);
+        }
         Texture2D tex = new Texture2D(jmeImg);
         tex.setWrap(Texture.WrapMode.Repeat);
         tex.setMagFilter(Texture.MagFilter.Bilinear);

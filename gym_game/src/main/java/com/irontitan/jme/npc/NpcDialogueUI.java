@@ -4,6 +4,7 @@ import com.irontitan.jme.character.NpcManager;
 import com.irontitan.jme.character.NpcManager.NpcAgent;
 import com.irontitan.jme.npc.NpcDialogueLibrary.DialogueOption;
 import com.irontitan.jme.npc.NpcDialogueLibrary.OptionAction;
+import com.irontitan.jme.ui.ModernUiTheme;
 import com.irontitan.model.CharacterStats;
 import com.jme3.asset.AssetManager;
 import com.jme3.math.Vector3f;
@@ -38,6 +39,7 @@ public final class NpcDialogueUI {
         void onOfferHelpTask(NpcAgent trainerNpc);
         void onStartChallenge(NpcAgent rivalNpc);
         void onOpenCafeMenu();
+        default void onStartSparring(NpcAgent boxerNpc) {}
     }
 
     private final AssetManager assetManager;
@@ -199,6 +201,15 @@ public final class NpcDialogueUI {
             return;
         }
 
+        if (chosen.action() == OptionAction.START_SPARRING) {
+            NpcAgent boxer = activeNpc;
+            closeDialogue(npcManager);
+            if (callbacks != null) {
+                callbacks.onStartSparring(boxer);
+            }
+            return;
+        }
+
         if (chosen.action() == OptionAction.ASK_WORK_IN_EQUIPMENT) {
             yieldEquipmentOnClose = true;
         }
@@ -306,101 +317,93 @@ public final class NpcDialogueUI {
                                             String speech,
                                             List<DialogueOption> options) {
         int w = 960;
-        int h = 392;
+        int h = 420;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        // Dark sleek translucent backdrop
-        g.setColor(new Color(12, 15, 22, 232));
-        g.fillRoundRect(4, 4, w - 8, h - 8, 22, 22);
-        g.setColor(accent);
-        g.setStroke(new BasicStroke(3.2f));
-        g.drawRoundRect(4, 4, w - 8, h - 8, 22, 22);
+        ModernUiTheme.drawGlassCard(g, 4, 4, w - 8, h - 8, 20, accent);
 
         // Header bar: Name + Role badge + Personality + Memory indicator
-        g.setFont(new Font("SansSerif", Font.BOLD, 28));
-        g.setColor(Color.WHITE);
-        g.drawString(name, 26, 44);
-        int cursorX = 36 + g.getFontMetrics().stringWidth(name);
+        g.setFont(ModernUiTheme.displayFont(25f, 0.04f));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
+        g.drawString(name, 26, 43);
+        int cursorX = 38 + g.getFontMetrics().stringWidth(name);
 
-        cursorX = drawBadge(g, cursorX, 20, roleLabel.toUpperCase(), accent, new Color(18, 20, 26));
-        cursorX = drawBadge(g, cursorX + 10, 20, personalityLabel, new Color(48, 56, 74), new Color(224, 232, 244));
-        drawBadge(g, cursorX + 10, 20, memoryBadge, new Color(34, 42, 56), new Color(172, 208, 238));
+        cursorX = drawBadge(g, cursorX, 20, roleLabel.toUpperCase(), accent, new Color(16, 18, 24));
+        cursorX = drawBadge(g, cursorX + 8, 20, personalityLabel, new Color(42, 52, 70), ModernUiTheme.TEXT_PRIMARY);
+        drawBadge(g, cursorX + 8, 20, memoryBadge, new Color(28, 38, 52), ModernUiTheme.ACCENT_CYAN);
 
-        // ESC hint right-aligned
-        g.setFont(new Font("SansSerif", Font.PLAIN, 15));
-        g.setColor(new Color(165, 174, 190));
-        g.drawString("[1-" + options.size() + "] Choose   |   [ESC] Close", w - 255, 39);
+        int hx = w - 235;
+        hx += ModernUiTheme.drawKeycap(g, "1-" + options.size(), hx, 21, 24, accent) + 8;
+        g.setFont(ModernUiTheme.bodyFont(13.5f, true));
+        g.setColor(ModernUiTheme.TEXT_SECONDARY);
+        g.drawString("Reply", hx, 38);
+        hx += 52;
+        hx += ModernUiTheme.drawKeycap(g, "ESC", hx, 21, 24, ModernUiTheme.TEXT_MUTED) + 8;
+        g.drawString("Close", hx, 38);
 
-        // Subtle divider line
-        g.setColor(new Color(255, 255, 255, 34));
-        g.fillRect(24, 58, w - 48, 2);
+        g.setColor(ModernUiTheme.DIVIDER);
+        g.fillRect(24, 58, w - 48, 1);
 
         // Word-wrapped NPC speech line
-        g.setFont(new Font("SansSerif", Font.PLAIN, 22));
-        g.setColor(new Color(242, 246, 252));
-        int textY = drawWrappedText(g, "\"" + speech + "\"", 28, 92, w - 56, 28, 3);
+        g.setFont(ModernUiTheme.bodyFont(20f, false));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
+        int textY = drawWrappedText(g, "\"" + speech + "\"", 28, 90, w - 56, 26, 3);
 
         // Divider above choices
-        int optStartY = Math.max(154, textY + 12);
-        g.setColor(new Color(255, 255, 255, 24));
-        g.fillRect(24, optStartY - 12, w - 48, 1);
+        int optStartY = Math.max(150, textY + 10);
+        g.setColor(ModernUiTheme.DIVIDER);
+        g.fillRect(24, optStartY - 8, w - 48, 1);
 
-        // Player numbered choices (up to 6)
-        g.setFont(new Font("SansSerif", Font.BOLD, 18));
-        int rowH = 33;
-        for (int i = 0; i < options.size() && i < 6; i++) {
-            int y = optStartY + 18 + i * rowH;
+        // Player numbered choices (up to 7 sleek option rows with keycaps!)
+        int maxOpts = Math.min(options.size(), 7);
+        int rowH = maxOpts >= 7 ? 33 : 37;
+        int rowGap = maxOpts >= 7 ? 4 : 5;
+        for (int i = 0; i < maxOpts; i++) {
+            int ry = optStartY + 2 + i * (rowH + rowGap);
             DialogueOption opt = options.get(i);
             boolean isInsta = (opt.action() == OptionAction.TRIGGER_INSTAGRAM_EVENT);
             boolean isEnd = (opt.action() == OptionAction.END_CONVERSATION);
+            boolean isSpar = (opt.action() == OptionAction.START_SPARRING);
             boolean isActivity = (opt.action() == OptionAction.OFFER_HELP_TASK
                     || opt.action() == OptionAction.START_CHALLENGE_COMPETITION
                     || opt.action() == OptionAction.OPEN_CAFE_MENU);
 
-            g.setColor(isInsta ? new Color(255, 120, 170)
-                    : (isActivity ? new Color(110, 232, 168) : (isEnd ? new Color(170, 180, 196) : accent)));
-            g.drawString("[" + (i + 1) + "]", 28, y);
-
-            g.setColor(isInsta ? new Color(255, 195, 218)
-                    : (isActivity ? new Color(216, 252, 228) : (isEnd ? new Color(184, 192, 206) : Color.WHITE)));
-            g.drawString(opt.label(), 68, y);
+            Color optAccent = isInsta ? new Color(248, 114, 168)
+                    : (isSpar ? ModernUiTheme.ACCENT_CRIMSON
+                    : (isActivity ? ModernUiTheme.ACCENT_EMERALD : (isEnd ? ModernUiTheme.TEXT_MUTED : accent)));
+            String tag = isSpar ? "BOXING" : (isActivity ? "ACTIVITY" : (isInsta ? "SOCIAL" : null));
+            ModernUiTheme.drawOptionRow(g, 26, ry, w - 52, rowH,
+                    String.valueOf(i + 1), opt.label(), null, tag,
+                    isSpar || isActivity, !isEnd, optAccent);
         }
 
         g.dispose();
-        return bufferedImageToTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private Texture2D renderAmbientPillTexture(String speaker, String text) {
         int w = 840;
-        int h = 74;
+        int h = 72;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Graphics2D g = ModernUiTheme.createQualityGraphics(img);
 
-        g.setColor(new Color(14, 18, 25, 192));
-        g.fillRoundRect(3, 3, w - 6, h - 6, 18, 18);
-        g.setColor(new Color(110, 188, 224, 165));
-        g.setStroke(new BasicStroke(2f));
-        g.drawRoundRect(3, 3, w - 6, h - 6, 18, 18);
+        ModernUiTheme.drawGlassCard(g, 3, 3, w - 6, h - 6, 16, ModernUiTheme.ACCENT_CYAN);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 17));
-        g.setColor(new Color(122, 210, 245));
-        g.drawString(speaker.toUpperCase() + " (NEARBY)", 20, 27);
+        g.setFont(ModernUiTheme.displayFont(14f, 0.08f));
+        g.setColor(ModernUiTheme.ACCENT_CYAN);
+        g.drawString(speaker.toUpperCase() + "  •  NEARBY", 20, 26);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 19));
-        g.setColor(new Color(240, 244, 250));
+        g.setFont(ModernUiTheme.bodyFont(17f, false));
+        g.setColor(ModernUiTheme.TEXT_PRIMARY);
         String display = "\"" + text + "\"";
         if (display.length() > 86) {
             display = display.substring(0, 83) + "...\"";
         }
-        g.drawString(display, 20, 54);
+        g.drawString(display, 20, 52);
 
         g.dispose();
-        return bufferedImageToTexture(img);
+        return ModernUiTheme.toUiTexture(img);
     }
 
     private int drawBadge(Graphics2D g, int x, int y, String label, Color bg, Color fg) {

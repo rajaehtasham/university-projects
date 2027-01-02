@@ -113,16 +113,17 @@ public final class NpcPropFactory {
     }
 
     public Node createClipboard(String id) {
+        // Proportioned leather-bound coach training diary / clipboard with cream log sheet & chrome clip
         Node n = new Node("Clipboard_" + id);
-        Geometry board = new Geometry("Board", new Box(0.11f, 0.15f, 0.008f));
+        Geometry board = new Geometry("Board", new Box(0.088f, 0.118f, 0.007f));
         board.setMaterial(clipboardMat);
         n.attachChild(board);
-        Geometry paper = new Geometry("Sheet", new Box(0.095f, 0.13f, 0.004f));
-        paper.setLocalTranslation(0f, -0.006f, 0.008f);
+        Geometry paper = new Geometry("Sheet", new Box(0.076f, 0.102f, 0.003f));
+        paper.setLocalTranslation(0f, -0.004f, 0.008f);
         paper.setMaterial(paperMat);
         n.attachChild(paper);
-        Geometry clip = new Geometry("Clip", new Box(0.04f, 0.015f, 0.012f));
-        clip.setLocalTranslation(0f, 0.13f, 0.010f);
+        Geometry clip = new Geometry("Clip", new Box(0.036f, 0.013f, 0.010f));
+        clip.setLocalTranslation(0f, 0.104f, 0.010f);
         clip.setMaterial(chromeMat);
         n.attachChild(clip);
         n.setShadowMode(ShadowMode.Off);
